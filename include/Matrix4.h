@@ -103,7 +103,7 @@ struct Matrix4
 		Matrix4 r;
 		r.matrix[0][0] = t / aspect;
 		r.matrix[1][1] = t;
-		r.matrix[2][2] = (f + n) / (f - n);// 透视投影矩阵的关键，z值映射到 [0,1]，并且 z 越小越远
+		r.matrix[2][2] = (f + n) / (f - n);// 透视投影矩阵的关键，z值映射到NDC的[-1,1],后视口变换 (z+1)*0.5 才到 [0,1],并且 z 越小越远
 		r.matrix[2][3] = (2.0f * f * n) / (f - n);//适配方向z，无负号
 		r.matrix[3][2] = -1.0f;   // ★ 关键：把 -z 塞进 w，透视除法的来源
 		return r;

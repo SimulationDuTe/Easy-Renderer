@@ -11,7 +11,7 @@
 #include "Camera.h"
 #include "mesh.h"
 #include "OBJLoader.h"
-
+#include "Frustum.h"
 
 
 
@@ -87,6 +87,8 @@ int main(int argc, char* argv[])
 		return 1;
 	}
 
+	AABox box = BuildAABB(mesh);
+
 	//加载纹理
 	texture tex("scenes/diablo3_pose_diffuse.png");
 
@@ -138,9 +140,9 @@ int main(int argc, char* argv[])
 		shader.viewProj = projection * view;
 		shader.cameraPos = camera.GetPosition();
 		
-		framebuffer.clear(0xFF000000);   // 颜色清黑
+		framebuffer.clear(0xFF404040);   // 颜色清深灰
 		//framebuffer.clear(0xFFFFFFFF);   // 清成白色
-		zbuffer.clear(0.0f);             // 深度清"最远"
+		zbuffer.clear(0.0f);             // 深度清最远
 
 		angle += 0.01f; //每帧旋转角度增量
 
@@ -164,53 +166,88 @@ int main(int argc, char* argv[])
 		// 模型矩阵：绕 Y 轴旋转
 		Matrix4 model = Matrix4::RotationY(angle);
 		
-		//遍历所有面
-		for (auto& f : mesh.Faces)
-		{
-			Vec3 worldPos[3], worldNormal[3], worldUV[3], clip[3];
-			for (int i = 0; i < 3; ++i)
-			{
-				//顶点：
-				worldPos[i] = model * mesh.vertices[f.v[i]];
+		Matrix4 mvp = shader.viewProj * model;   // 局部 → 裁剪
 
-				//法线
-				if (f.vn[i] >= 0)
-				{
-					worldNormal[i] = model.TransFormDir(mesh.Normals[f.vn[i]]);
-				}
-				else
-				{
-					//没有法线时用默认（面法线）代替
-					Vec3 e1 = mesh.vertices[f.v[1]] - mesh.vertices[f.v[0]];
-					Vec3 e2 = mesh.vertices[f.v[2]] - mesh.vertices[f.v[0]];
-					worldNormal[i] = model.TransFormDir(e1.cross(e2).normalized());
-				}	
+		Frustum frustum;
 
-				//纹理
-				if (f.vt[i] >= 0)
-					worldUV[i] = mesh.Textures[f.vt[i]];
-				else
-					worldUV[i] = Vec3(0,0,0);
-			}
+		frustum.build(mvp);                      // 平面就在局部空间
 
-			//顶点着色器;
-			for (int i = 0; i < 3; ++i)
-				clip[i] = shader.Vertex(worldPos[i],worldNormal[i],worldUV[i],i);
-
-			//透视除法 + 视口变换
-			//NDC-> [-1, 1]
-			//屏幕幕坐标范围是 [0, 1]（或 [0, W]、[0, H]）
-			//+1 把 [-1, 1] 平移到 [0, 2]，*0.5 再缩放到 [0, 1]。两步合起来就是从 NDC 映射到 [0, 1]
-			for (int i = 0; i < 3; i++)
-			{
-				clip[i].PerspectiveDivision();
-				clip[i].x = (clip[i].x + 1) * 0.5f * W;
-				clip[i].y = (1 - clip[i].y) * 0.5f * H;//y是反的
-				clip[i].z = (clip[i].z + 1) * 0.5f;
-			}
-			Rasterizer::DrawTriangle(framebuffer, zbuffer, fmt, clip, shader);
+		if (frustum.cull(box))
+		{ 
+			/* 跳过本帧 */ 
 		}
+		else 
+		{ 
+			
+			//遍历所有面
+			for (auto& f : mesh.Faces)
+			{
+				Vec3 worldPos[3], worldNormal[3], worldUV[3], clip[3];
+				for (int i = 0; i < 3; ++i)
+				{
+					//顶点：
+					worldPos[i] = model * mesh.vertices[f.v[i]];
 
+					//法线
+					if (f.vn[i] >= 0)
+					{
+						worldNormal[i] = model.TransFormDir(mesh.Normals[f.vn[i]]);
+					}
+					else
+					{
+						//没有法线时用默认（面法线）代替
+						Vec3 e1 = mesh.vertices[f.v[1]] - mesh.vertices[f.v[0]];
+						Vec3 e2 = mesh.vertices[f.v[2]] - mesh.vertices[f.v[0]];
+						worldNormal[i] = model.TransFormDir(e1.cross(e2).normalized());
+					}
+
+					//纹理
+					if (f.vt[i] >= 0)
+						worldUV[i] = mesh.Textures[f.vt[i]];
+					else
+						worldUV[i] = Vec3(0, 0, 0);
+				}
+
+				//背面剔除：
+				//模型按逆时针（CCW）绕序导出时，正面三角形的 N 指向观察者，此时 N · V > 0；
+				//背面三角形 N 背离观察者，N · V ≤ 0 → 剔掉。
+				Vec3 e0 = worldPos[1] - worldPos[0];
+				Vec3 e1 = worldPos[2] - worldPos[0];
+				Vec3 faceNormal = e0.cross(e1);
+				Vec3 toCamera = shader.cameraPos - worldPos[0];//计算面到相机的向量
+				if (toCamera.dot(faceNormal) <= 0.0f) continue;
+
+
+				//顶点着色器;
+				for (int i = 0; i < 3; ++i)
+					clip[i] = shader.Vertex(worldPos[i], worldNormal[i], worldUV[i], i);
+
+				//透视除法之前，保存每顶点 1/w（PerspectiveDivision 会把 w 设成 1，必须提前存）
+				float invW[3];
+				for (int i = 0; i < 3; i++)
+					invW[i] = 1 / clip[i].w;//屏幕空间里线性变化的是 1/w
+
+				//透视除法 + 视口变换
+				//NDC-> [-1, 1]
+				//屏幕幕坐标范围是 [0, 1]（或 [0, W]、[0, H]）
+				//+1 把 [-1, 1] 平移到 [0, 2]，*0.5 再缩放到 [0, 1]。两步合起来就是从 NDC 映射到 [0, 1]
+				for (int i = 0; i < 3; i++)
+				{
+					clip[i].PerspectiveDivision();
+					clip[i].x = (clip[i].x + 1) * 0.5f * W;
+					clip[i].y = (1 - clip[i].y) * 0.5f * H;//y是反的
+					clip[i].z = (clip[i].z + 1) * 0.5f;
+				}
+				Rasterizer::DrawTriangle(framebuffer, zbuffer, fmt, clip, invW, shader);
+			}
+
+
+		
+		
+		}
+			
+
+		
 		//锁定纹理，获取像素指针和pitch(行字节数)
 		Uint32* pixels; int pitch;
 		SDL_LockTexture(Texture, NULL, (void**)&pixels, &pitch);

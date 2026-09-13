@@ -2,7 +2,7 @@
 
 #include "Vec3.h"
 #include "Matrix4.h"
-#include "Texture.h"
+#include "texture.h"
 
 #include <algorithm>
 
@@ -16,6 +16,35 @@ struct Shader
 
 	//片段着色器:计算像素颜色，返回颜色值
 	virtual Vec3 Fragment(float u, float v) = 0;
+};
+
+struct FlatShader : public Shader
+{
+	Matrix4 viewProj;
+	Vec3 lightDir, cameraPos, baseColor;
+	float ambientStrength = 0.1f, diffuseStrength = 1.0f, specularStrength = 0.5f, shininess = 32.0f;
+	Vec3 specColor = Vec3(255, 255, 255);
+
+	Vec3 faceColor;   // 每个三角形只算一次
+
+	Vec3 Vertex(const Vec3& pos, const Vec3& normal, const Vec3& uv, int index) override
+	{
+		if (index == 0)   // 三个顶点共享一个结果 = 整面同色
+		{
+			Vec3 viewDir = (cameraPos - pos).normalized();
+			Vec3 halfDir = (viewDir + lightDir).normalized();
+			Vec3 ambient = baseColor * ambientStrength;
+			Vec3 diffuse = baseColor * std::max(0.0f, normal.dot(lightDir)) * diffuseStrength;
+			float spec = std::powf(std::max(0.0f, normal.dot(halfDir)), shininess);
+			faceColor = ambient + diffuse + specColor * spec * specularStrength;
+		}
+		return viewProj * pos;
+	}
+
+	Vec3 Fragment(float u, float v) override
+	{
+		return faceColor;
+	}
 };
 
 

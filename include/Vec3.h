@@ -6,7 +6,7 @@ struct Vec3
 	Vec3(float _x = 0, float _y = 0, float _z = 0, float _w = 1) : x(_x), y(_y), z(_z), w(_w) {}
 
 	//标量乘
-	Vec3 operator*(float s) const { return Vec3(x * s, y * s, z * s,w); }
+	Vec3 operator*(float s) const { return Vec3(x * s, y * s, z * s,w * s); }
 	//加法
 	Vec3 operator+(const Vec3& o) const { return Vec3(x + o.x, y + o.y, z + o.z,w + o.w); }
 	//减法

@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 
 #include "Vec3.h"
 #include "Matrix4.h"
@@ -11,10 +11,10 @@ struct Shader
 {
 	virtual ~Shader(){}
 
-	//¶¥µã×ÅÉ«Æ÷:±ä»»¶¥µã + ¼ÆËã per-vertex Êı¾İ£¬·µ»Ø²Ã¼ô¿Õ¼ä×ø±ê
+	//é¡¶ç‚¹ç€è‰²å™¨:å˜æ¢é¡¶ç‚¹ + è®¡ç®— per-vertex æ•°æ®ï¼Œè¿”å›è£å‰ªç©ºé—´åæ ‡
 	virtual Vec3 Vertex(const Vec3& pos, const Vec3& normal, const Vec3& uv,int index) = 0;
 
-	//Æ¬¶Î×ÅÉ«Æ÷:¼ÆËãÏñËØÑÕÉ«£¬·µ»ØÑÕÉ«Öµ
+	//ç‰‡æ®µç€è‰²å™¨:è®¡ç®—åƒç´ é¢œè‰²ï¼Œè¿”å›é¢œè‰²å€¼
 	virtual Vec3 Fragment(float u, float v) = 0;
 };
 
@@ -25,11 +25,11 @@ struct FlatShader : public Shader
 	float ambientStrength = 0.1f, diffuseStrength = 1.0f, specularStrength = 0.5f, shininess = 32.0f;
 	Vec3 specColor = Vec3(255, 255, 255);
 
-	Vec3 faceColor;   // Ã¿¸öÈı½ÇĞÎÖ»ËãÒ»´Î
+	Vec3 faceColor;   // æ¯ä¸ªä¸‰è§’å½¢åªç®—ä¸€æ¬¡
 
 	Vec3 Vertex(const Vec3& pos, const Vec3& normal, const Vec3& uv, int index) override
 	{
-		if (index == 0)   // Èı¸ö¶¥µã¹²ÏíÒ»¸ö½á¹û = ÕûÃæÍ¬É«
+		if (index == 0)   // ä¸‰ä¸ªé¡¶ç‚¹å…±äº«ä¸€ä¸ªç»“æœ = æ•´é¢åŒè‰²
 		{
 			Vec3 viewDir = (cameraPos - pos).normalized();
 			Vec3 halfDir = (viewDir + lightDir).normalized();
@@ -48,29 +48,29 @@ struct FlatShader : public Shader
 };
 
 
-struct BlinnPhongShader : public Shader
+struct GouraudShader : public Shader
 {
-	//uniform£¨Ã¿Ö¡ÉèÖÃÒ»´Î)
+	//uniformï¼ˆæ¯å¸§è®¾ç½®ä¸€æ¬¡)
 	Matrix4 viewProj;//
-	Vec3 lightDir; //¹âÔ´·½Ïò
-	Vec3 cameraPos; //Ïà»úÎ»ÖÃ
+	Vec3 lightDir; //å…‰æºæ–¹å‘
+	Vec3 cameraPos; //ç›¸æœºä½ç½®
 	Vec3 baseColor;
-	//»·¾³¹âÇ¿¶È
+	//ç¯å¢ƒå…‰å¼ºåº¦
 	float ambientStrength = 0.1f;
-	//¸ß¹âÇ¿¶È
+	//é«˜å…‰å¼ºåº¦
 	float specularStrength = 0.8f;
-	//¸ß¹âÑÕÉ«
+	//é«˜å…‰é¢œè‰²
 	Vec3 specColor = Vec3(255, 255, 255);
-	//Âş·´ÉäÇ¿¶È
+	//æ¼«åå°„å¼ºåº¦
 	float diffuseStrength = 0.3f;
-	//¹âÔó
-	float shininess = 32.0f;//Í¨¹ıpowf£¬½«¸ß¹âÊÕÕ­
+	//å…‰æ³½
+	float shininess = 32.0f;//é€šè¿‡powfï¼Œå°†é«˜å…‰æ”¶çª„
 
-	//varing Ã¿¸ö¶¥µãµÄÊôĞÔ£¨Ã¿¸ö¶¥µã¶¼Òª¼ÆËãÒ»´Î£©
+	//varing æ¯ä¸ªé¡¶ç‚¹çš„å±æ€§ï¼ˆæ¯ä¸ªé¡¶ç‚¹éƒ½è¦è®¡ç®—ä¸€æ¬¡ï¼‰
 	Vec3 varyingColor[3];
 
-	//¶¥µã×ÅÉ«Æ÷
-	Vec3 Vertex(const Vec3& pos, const Vec3& normal, const Vec3& uv, int index) override//±ØĞëÊÇÊÀ½ç×ø±êºÍÊÀ½ç·¨Ïß
+	//é¡¶ç‚¹ç€è‰²å™¨
+	Vec3 Vertex(const Vec3& pos, const Vec3& normal, const Vec3& uv, int index) override//å¿…é¡»æ˜¯ä¸–ç•Œåæ ‡å’Œä¸–ç•Œæ³•çº¿
 	{
 		Vec3 viewDir = (cameraPos - pos).normalized();
 		Vec3 halfDir = (lightDir + viewDir).normalized();
@@ -87,7 +87,7 @@ struct BlinnPhongShader : public Shader
 
 	Vec3 Fragment(float u, float v) override
 	{
-		// ÖØĞÄ×ø±ê²åÖµ£ºw0=1-u-v, w1=u, w2=v
+		// é‡å¿ƒåæ ‡æ’å€¼ï¼šw0=1-u-v, w1=u, w2=v
 		return varyingColor[0] * (1 - u - v) + varyingColor[1] * u + varyingColor[2] * v;
 	}
 };
@@ -97,38 +97,38 @@ struct PhongShader : public Shader
 {
 	//uniform
 	Matrix4 viewProj;//
-	Vec3 lightDir; //¹âÔ´·½Ïò
-	Vec3 cameraPos; //Ïà»úÎ»ÖÃ
+	Vec3 lightDir; //å…‰æºæ–¹å‘
+	Vec3 cameraPos; //ç›¸æœºä½ç½®
 	Vec3 baseColor;
-	//»·¾³¹âÇ¿¶È
+	//ç¯å¢ƒå…‰å¼ºåº¦
 	float ambientStrength = 0.1f;
-	//¸ß¹âÇ¿¶È
+	//é«˜å…‰å¼ºåº¦
 	float specularStrength = 0.8f;
-	//¸ß¹âÑÕÉ«
+	//é«˜å…‰é¢œè‰²
 	Vec3 specColor = Vec3(255, 255, 255);
-	//Âş·´ÉäÇ¿¶È
+	//æ¼«åå°„å¼ºåº¦
 	float diffuseStrength = 0.3f;
-	//¹âÔó
-	float shininess = 32.0f;//Í¨¹ıpowf£¬½«¸ß¹âÊÕÕ­
+	//å…‰æ³½
+	float shininess = 32.0f;//é€šè¿‡powfï¼Œå°†é«˜å…‰æ”¶çª„
 
 
-	//varying:·¨ÏßºÍÎ»ÖÃ
+	//varying:æ³•çº¿å’Œä½ç½®
 	Vec3 varyingNormal[3], varyingPos[3];
 
 	Vec3 Vertex(const Vec3& pos, const Vec3& normal, const Vec3& uv,int index) override
 	{
 		varyingNormal[index] = normal;
 		varyingPos[index] = pos;
-		return viewProj * pos;//·µ»ØÊÀ½ç×ø±ê
+		return viewProj * pos;//è¿”å›ä¸–ç•Œåæ ‡
 	}
 
 	Vec3 Fragment(float u, float v) override
 	{
-		//²åÖµ·¨ÏßºÍÎ»ÖÃ
+		//æ’å€¼æ³•çº¿å’Œä½ç½®
 		Vec3 normal = (varyingNormal[0] * (1 - u - v) + varyingNormal[1] * u + varyingNormal[2] * v).normalized();
 		Vec3 pos = varyingPos[0] * (1 - u - v) + varyingPos[1] * u + varyingPos[2] * v;
 
-		//°ë³ÌÏòÁ¿
+		//åŠç¨‹å‘é‡
 		Vec3 viewDir = (cameraPos - pos).normalized();
 		Vec3 halfDir = (viewDir + lightDir).normalized();
 
@@ -163,19 +163,19 @@ struct TextureShader : Shader
 
 	Vec3 Fragment(float u, float v) override
 	{
-		//²åÖµUV£¬·¨Ïß£¬Î»ÖÃ
+		//æ’å€¼UVï¼Œæ³•çº¿ï¼Œä½ç½®
 		Vec3 uv = varyingUV[0] * (1 - u - v) + varyingUV[1] * u + varyingUV[2] * v;
 		Vec3 normal = (varyingNormal[0] * (1 - u - v) + varyingNormal[1] * u + varyingNormal[2] * v).normalized();
 		Vec3 pos = varyingPos[0] * (1 - u - v) + varyingPos[1] * u + varyingPos[2] * v;
 
-		//²ÉÑùÎÆÀí
+		//é‡‡æ ·çº¹ç†
 		Vec3 albedo = texture->sample(uv.x, uv.y);
 
-		//°ë³ÌÏòÁ¿(ÓÃÀ´¼ÆËãÕâ¸ö±íÃæÓĞÃ»ÓĞ°Ñ¹â·´Éä½øÄãµÄÑÛ¾¦)
+		//åŠç¨‹å‘é‡(ç”¨æ¥è®¡ç®—è¿™ä¸ªè¡¨é¢æœ‰æ²¡æœ‰æŠŠå…‰åå°„è¿›ä½ çš„çœ¼ç›)
 		Vec3 viewDir = (cameraPos - pos).normalized();
 		Vec3 halfDir = (viewDir + lightDir).normalized();
 
-		//¹âÕÕ
+		//å…‰ç…§
 		Vec3 ambient = albedo * ambientStrength;
 		Vec3 diffuse = albedo * std::max(0.0f, normal.dot(lightDir)) * diffuseStrength;
 		float spec = std::powf(std::max(0.0f, normal.dot(halfDir)), shininess);

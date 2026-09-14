@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 #include <cmath>
 #include "Matrix4.h"
 #include "Mesh.h"
@@ -6,15 +6,15 @@
 
 struct Plane
 {
-    Vec3 n;      // µ¥Î»·¨Ïß£¬Ö¸ÏòÊÓ×¶ÄÚ²à
-    float d;     // ÄÚ²à£ºn¡¤P + d >= 0
+    Vec3 n;      // å•ä½æ³•çº¿ï¼ŒæŒ‡å‘è§†é”¥å†…ä¾§
+    float d;     // å†…ä¾§ï¼šnÂ·P + d >= 0
 };
 
 struct Frustum
 {
     Plane planes[6];
 
-    // ´Ó MVP ¾ØÕóÌáÈ¡ 6 ¸öÆ½Ãæ£¨Æ½ÃæÔÚ M Ëù×÷ÓÃµÄÄÇ¸ö¿Õ¼äÀï£©
+    // ä» MVP çŸ©é˜µæå– 6 ä¸ªå¹³é¢ï¼ˆå¹³é¢åœ¨ M æ‰€ä½œç”¨çš„é‚£ä¸ªç©ºé—´é‡Œï¼‰
     void build(const Matrix4& m)
     {
         const float* r0 = m.matrix[0];
@@ -22,19 +22,19 @@ struct Frustum
         const float* r2 = m.matrix[2];
         const float* r3 = m.matrix[3];
 
-        // ²Ã¼ô¿Õ¼äÀïµÄ 6 ¸öÆ½Ãæ£¨ÁĞÏòÁ¿Ô¼¶¨ + reversed-Z£©
+        // è£å‰ªç©ºé—´é‡Œçš„ 6 ä¸ªå¹³é¢ï¼ˆåˆ—å‘é‡çº¦å®š + reversed-Zï¼‰
         float clip[6][4] = {
             {r0[0] + r3[0], r0[1] + r3[1], r0[2] + r3[2], r0[3] + r3[3]}, // left   = r0 + r3
             {r3[0] - r0[0], r3[1] - r0[1], r3[2] - r0[2], r3[3] - r0[3]}, // right  = r3 - r0
             {r1[0] + r3[0], r1[1] + r3[1], r1[2] + r3[2], r1[3] + r3[3]}, // bottom = r1 + r3
             {r3[0] - r1[0], r3[1] - r1[1], r3[2] - r1[2], r3[3] - r1[3]}, // top    = r3 - r1
-            {r3[0] - r2[0], r3[1] - r2[1], r3[2] - r2[2], r3[3] - r2[3]}, // near   = r3 - r2  <- ·´Ïò-Z
-            {r2[0] + r3[0], r2[1] + r3[1], r2[2] + r3[2], r2[3] + r3[3]}, // far    = r2 + r3  <- ·½Ïò-Z
+            {r3[0] - r2[0], r3[1] - r2[1], r3[2] - r2[2], r3[3] - r2[3]}, // near   = r3 - r2  <- åå‘-Z
+            {r2[0] + r3[0], r2[1] + r3[1], r2[2] + r3[2], r2[3] + r3[3]}, // far    = r2 + r3  <- æ–¹å‘-Z
         };
 
-        // ×ªµ½ m Ëù×÷ÓÃµÄ¿Õ¼ä£º
-        //viewProj °ÑÊÀ½ç×ø±ê±äµ½²Ã¼ô¿Õ¼ä¡£ÏÖÔÚ¾Ö²¿¿Õ¼ä×öÌŞ³ı£¬Æ½Ãæ·½³ÌÒ²Òª±äµ½¾Ö²¿¿Õ¼ä¡£
-        //ÓÃ×ªÖÃ¾ØÕó±ä»»Æ½Ãæ¡£
+        // è½¬åˆ° m æ‰€ä½œç”¨çš„ç©ºé—´ï¼š
+        //viewProj æŠŠä¸–ç•Œåæ ‡å˜åˆ°è£å‰ªç©ºé—´ã€‚ç°åœ¨å±€éƒ¨ç©ºé—´åšå‰”é™¤ï¼Œå¹³é¢æ–¹ç¨‹ä¹Ÿè¦å˜åˆ°å±€éƒ¨ç©ºé—´ã€‚
+        //ç”¨è½¬ç½®çŸ©é˜µå˜æ¢å¹³é¢ã€‚
         for (int i = 0; i < 6; ++i)
         {
             float a = clip[i][0], b = clip[i][1], c = clip[i][2], d = clip[i][3];
@@ -45,21 +45,21 @@ struct Frustum
             float dd = m.matrix[0][3] * a + m.matrix[1][3] * b + m.matrix[2][3] * c + m.matrix[3][3] * d;
 
             float len = std::sqrtf(nx * nx + ny * ny + nz * nz);
-            if (len < 1e-8f) len = 1.0f;   // ·ÀÍË»¯¾ØÕó
+            if (len < 1e-8f) len = 1.0f;   // é˜²é€€åŒ–çŸ©é˜µ
 
             planes[i].n = Vec3(nx / len, ny / len, nz / len);
             planes[i].d = dd / len;
         }
     }
 
-    // °üÎ§ºĞÖ»ÒªÕûÌåÔÚÈÎÒâÒ»¸öÆ½ÃæÍâ²à£¬¾ÍÌŞ³ı
+    // åŒ…å›´ç›’åªè¦æ•´ä½“åœ¨ä»»æ„ä¸€ä¸ªå¹³é¢å¤–ä¾§ï¼Œå°±å‰”é™¤
     bool cull(const AABox& b) const
     {
         for (int i = 0; i < 6; ++i)
         {
             const Vec3& n = planes[i].n;
             Vec3 p;
-            p.x = (n.x >= 0.0f) ? b.Max.x : b.Min.x;   // ÑØ·¨Ïß×î¿¿ÍâµÄ½Ç
+            p.x = (n.x >= 0.0f) ? b.Max.x : b.Min.x;   // æ²¿æ³•çº¿æœ€é å¤–çš„è§’
             p.y = (n.y >= 0.0f) ? b.Max.y : b.Min.y;
             p.z = (n.z >= 0.0f) ? b.Max.z : b.Min.z;
             if (n.dot(p) + planes[i].d < 0.0f)

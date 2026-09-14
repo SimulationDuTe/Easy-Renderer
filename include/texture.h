@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 
 #include <vector>
 #include <string>
@@ -9,68 +9,77 @@
 class texture
 {
 public:
-	texture(const std::string& path)
+	texture() = default;
+	texture(const std::string& path) { Load(path); }
+	
+	//åŠ è½½æ¨¡å‹
+	bool Load(const std::string& path)
 	{
-		stbi_set_flip_vertically_on_load(true);//ÈÃ v=0 ÔÚµ×²¿£¨OpenGL Ô¼¶¨£©,ÒòÎªÍ¼Æ¬µÄ£¨0£¬0£©ÔÚ×óÉÏ½Ç£¬äÖÈ¾Æ÷µÄÔÚ×óÏÂ½Ç
+		stbi_set_flip_vertically_on_load(true);
 		int w, h, ch;
 		unsigned char* data = stbi_load(path.c_str(), &w, &h, &ch, 4);
-		if (!data) {printf("Failed to load texture: %s\n", path.c_str()); return; }
+		if (!data)
+		{
+			printf("Failed to load texture: %s\n", path.c_str());
+			width = height = 0;
+			pixels.clear();
+			return false;
+		}
 		width = w; height = h;
-		if (!data) { printf("Failed to load texture: %s\n", path.c_str()); return; }
 		pixels.assign(data, data + w * h * 4);
 		stbi_image_free(data);
+		return true;
 	}
-
 	
-	//²ÉÑù U,V->[0,1]£¬Ë«ÏßĞÔ¹ıÂË£¬·µ»ØÑÕÉ« (0-255)
+	//é‡‡æ · U,V->[0,1]ï¼ŒåŒçº¿æ€§è¿‡æ»¤ï¼Œè¿”å›é¢œè‰² (0-255)
 	Vec3 sample(float u, float v) const
 	{
-		//ÎÆÀí¼ÓÔØÊ§°ÜÊ±¶µµ×£¬·ÀÖ¹¶Ô 0 È¡Ä£±ÀÀ£
+		//çº¹ç†åŠ è½½å¤±è´¥æ—¶å…œåº•ï¼Œé˜²æ­¢å¯¹ 0 å–æ¨¡å´©æºƒ
 		if (width == 0 || height == 0) return Vec3(255, 0, 255);
 
-		//»·ÈÆÄ£Ê½´¦ÀíUV×ø±ê
-		//°Ñ u, v Ó³Éäµ½ [0, 1)¡£
-		//ÏÈÈ¡¡°²»´óÓÚÔ­ÊıµÄ×î´óÕûÊı¡±£¬È»ºóÓÃÔ­Êı¼õÈ¥
+		//ç¯ç»•æ¨¡å¼å¤„ç†UVåæ ‡
+		//æŠŠ u, v æ˜ å°„åˆ° [0, 1)ã€‚
+		//å…ˆå–â€œä¸å¤§äºåŸæ•°çš„æœ€å¤§æ•´æ•°â€ï¼Œç„¶åç”¨åŸæ•°å‡å»
 		u = u - floorf(u);
 		v = v - floorf(v);
 
-		//Á¬ĞøµÄ¸¡µã×ø±ê
-		//fx -> [0, width)£¬fy -> [0, height)
+		//è¿ç»­çš„æµ®ç‚¹åæ ‡
+		//fx -> [0, width)ï¼Œfy -> [0, height)
 		float fx = u * width;
 		float fy = v * height;
 
-		//×óÉÏ½ÇÎÆËØÕûÊı×ø±ê + Ğ¡Êı²¿·Ö£¨Æ«ÒÆ£©
+		//å·¦ä¸Šè§’çº¹ç´ æ•´æ•°åæ ‡ + å°æ•°éƒ¨åˆ†ï¼ˆåç§»ï¼‰
 		int x0 = (int)fx;
 		int y0 = (int)fy;
 		float tx = fx - x0;//[0,1)
 		float ty = fy - y0;
 
-		//ÓÒÏÂ½ÇÎÆËØÕûÊı×ø±ê
-		//È¡Ä££ºÏÖÎŞ·ì»·ÈÆ£¬±ÜÃâÔ½½ç£¬Èç x0+1 = width Ê±»Øµ½ 0
+		//å³ä¸‹è§’çº¹ç´ æ•´æ•°åæ ‡
+		//å–æ¨¡ï¼šç°æ— ç¼ç¯ç»•ï¼Œé¿å…è¶Šç•Œï¼Œå¦‚ x0+1 = width æ—¶å›åˆ° 0
 		int x1 = (x0 + 1) % width;
 		int y1 = (y0 + 1) % height;
 
-		//È¡ÎÆËØÑÕÉ«
-		Vec3 c00 = Coloring(x0, y0);//×óÉÏ½Ç
-		Vec3 c10 = Coloring(x1, y0);//ÓÒÉÏ½Ç
-		Vec3 c01 = Coloring(x0, y1);//×óÏÂ½Ç
-		Vec3 c11 = Coloring(x1, y1);//ÓÒÏÂ½Ç
+		//å–çº¹ç´ é¢œè‰²
+		Vec3 c00 = Coloring(x0, y0);//å·¦ä¸Šè§’
+		Vec3 c10 = Coloring(x1, y0);//å³ä¸Šè§’
+		Vec3 c01 = Coloring(x0, y1);//å·¦ä¸‹è§’
+		Vec3 c11 = Coloring(x1, y1);//å³ä¸‹è§’
 
-		//ÏÈºáÏòÁ½´Î²åÖµ£¬ÔÙ×İÏòÒ»´Î
+		//å…ˆæ¨ªå‘ä¸¤æ¬¡æ’å€¼ï¼Œå†çºµå‘ä¸€æ¬¡
 		/*	= c00 + tx * (c10 - c00);
 			= c00 + tx * c10 - tx * c00;
 			= c00 * (1.0f - tx) + c10 * tx;*/
 		Vec3 top = c00 * (1.0f - tx) + c10 * tx;
 		Vec3 bottom = c01 * (1.0f - tx) + c11 * tx;
 		
-		//×îºóÔÙ×İÏò²åÖµ
+		//æœ€åå†çºµå‘æ’å€¼
 		return top * (1.0f - ty) + bottom * ty;
 	}
 
-	//¸¨Öúº¯Êı£¬È¡µÚ (x, y) ¸öÎÆËØµÄÑÕÉ«
+	//è¾…åŠ©å‡½æ•°ï¼Œå–ç¬¬ (x, y) ä¸ªçº¹ç´ çš„é¢œè‰²
 	Vec3 Coloring(int x, int y) const
 	{
-		int idx = (y * width + x) * 4;//y*widthÊÇÌø¹ıÇ°Ãæ y ÕûĞĞ£¨Ã¿ĞĞ width ¸öÏñËØ£©£¬xµ±Ç°ĞĞµÚ x ¸öÏñËØ,4ÊÇ×Ö½ÚÆ«ÒÆ
+		int idx = (y * width + x) * 4;//y*widthæ˜¯è·³è¿‡å‰é¢ y æ•´è¡Œï¼ˆæ¯è¡Œ width ä¸ªåƒç´ ï¼‰ï¼Œxå½“å‰è¡Œç¬¬ x ä¸ªåƒç´ ,4æ˜¯å­—èŠ‚åç§»
 		return Vec3(pixels[idx], pixels[idx + 1], pixels[idx + 2]);
 	}
 

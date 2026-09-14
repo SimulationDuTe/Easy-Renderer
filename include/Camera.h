@@ -1,32 +1,52 @@
-#pragma once
+ï»¿#pragma once
+
+#include <algorithm>
 
 #include "Matrix4.h"
 #include "Vec3.h"
 
-//»·ÈÆÏà»ú£ºÓÃÇò×ø±ê£¨yaw / pitch / distance£©ÃèÊöÏà»úÎ»ÖÃ
-struct Camera
+//ç¯ç»•ç›¸æœºï¼šçƒåæ ‡ï¼ˆyaw / pitch / distanceï¼‰å…¨éƒ¨ç§æœ‰ï¼Œ
+//å¤–éƒ¨åªèƒ½é€šè¿‡ Orbit/Zoom ç­‰è¡Œä¸ºæ“ä½œï¼Œçº¦æŸåœ¨ç±»å†…éƒ¨è‡ªå·±ç»´æŠ¤ã€‚
+class Camera
 {
-	Vec3 target = Vec3(0, 0, 0);	//Ïà»ú¿´ÏòµÄÄ¿±êµã
-	float yaw = 0.0f;				//Ïà»úÈÆYÖáĞı×ªµÄ½Ç¶È£¨Ë®Æ½Ğı×ª£© 
-	float pitch = 0.0f;            // Ïà»úÈÆXÖáĞı×ªµÄ½Ç¶È£¨´¹Ö±Ğı×ª£©
-	float distance = 5.0f;            // Ïà»úÓëÄ¿±êµãµÄ¾àÀë
+public:
+	//æ—‹è½¬ï¼špitch å¤¹ç´§å±äºç›¸æœºè‡ªå·±çš„ä¸å˜é‡
+	void Orbit(float deltaYaw, float deltaPitch)
+	{
+		yaw += deltaYaw;
+		pitch += deltaPitch;
+		pitch = std::max(-1.5f, std::min(1.5f, pitch));
+	}
 
-	//Çò×ø±ê¡ª¡ª>µÑ¿¨¶û×ø±ê£¨Ïà»úµÄÊÀ½çÎ»ÖÃ£©
+	//ç¼©æ”¾ï¼šä¹˜æ€§ç¼©æ”¾ + è·ç¦»çº¦æŸ
+	void Zoom(float factor)
+	{
+		distance *= factor;
+		distance = std::max(0.5f, std::min(50.0f, distance));
+	}
+
+	//çƒåæ ‡â€”â€”>ç¬›å¡å°”åæ ‡ï¼ˆç›¸æœºçš„ä¸–ç•Œä½ç½®ï¼‰
 	Vec3 GetPosition() const
 	{
 		float cosPitch = std::cosf(pitch); float sinPitch = std::sinf(pitch);
 		float cosYaw = std::cosf(yaw); float sinYaw = std::sinf(yaw);
-		//x£ºË®Æ½·½ÏòµÄ×óÓÒ·ÖÁ¿
-		//y: ´¹Ö±·½ÏòµÄÉÏÏÂ·ÖÁ¿
-		//z:Ë®Æ½·½ÏòµÄÇ°ºó·ÖÁ¿
-		//+target:´ÓÄ¿±êµã³ö·¢£¬ÑØ¸Ã·½Ïò×ß distance£¬µ½´ïÏà»úÎ»ÖÃ
-		//* ditance£º °Ñµ¥Î»ÏòÁ¿·Å´óµ½Ïà»ú¾àÀë
+		//xï¼šæ°´å¹³æ–¹å‘çš„å·¦å³åˆ†é‡
+		//y: å‚ç›´æ–¹å‘çš„ä¸Šä¸‹åˆ†é‡
+		//z:æ°´å¹³æ–¹å‘çš„å‰ååˆ†é‡
+		//+target:ä»ç›®æ ‡ç‚¹å‡ºå‘ï¼Œæ²¿è¯¥æ–¹å‘èµ° distanceï¼Œåˆ°è¾¾ç›¸æœºä½ç½®
+		//* distanceï¼šæŠŠå•ä½å‘é‡æ”¾å¤§åˆ°ç›¸æœºè·ç¦»
 		return target + Vec3(cosPitch * sinYaw, sinPitch, cosYaw * cosPitch) * distance;
 	}
 
-	//ÓÉÎ»ÖÃ + ³¯ÏòÉú³ÉÊÓÍ¼¾ØÕó
+	//ç”±ä½ç½® + æœå‘ç”Ÿæˆè§†å›¾çŸ©é˜µ
 	Matrix4 GetViewMatrix() const
 	{
 		return Matrix4::LookAt(GetPosition(), target, Vec3(0, 1, 0));
 	}
+
+private:
+	Vec3 target = Vec3(0, 0, 0);	//ç›¸æœºçœ‹å‘çš„ç›®æ ‡ç‚¹
+	float yaw = 0.0f;				//ç›¸æœºç»•Yè½´æ—‹è½¬çš„è§’åº¦ï¼ˆæ°´å¹³æ—‹è½¬ï¼‰
+	float pitch = 0.0f;				//ç›¸æœºç»•Xè½´æ—‹è½¬çš„è§’åº¦ï¼ˆå‚ç›´æ—‹è½¬ï¼‰
+	float distance = 5.0f;			//ç›¸æœºä¸ç›®æ ‡ç‚¹çš„è·ç¦»
 };

@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 #include <cstdint>
 #include <vector>
 #include <algorithm>
@@ -14,29 +14,32 @@ public:
 		mData.resize(w * h);
 	}
 
-	//¶ÁºÍĞ´ (x, y) ´¦µÄÔªËØ£¨y ÏòÏÂ£¬×óÉÏ½ÇÔ­µã£¬Æ¥Åä SDL£©
+	//è¯»å’Œå†™ (x, y) å¤„çš„å…ƒç´ ï¼ˆy å‘ä¸‹ï¼Œå·¦ä¸Šè§’åŸç‚¹ï¼ŒåŒ¹é… SDLï¼‰
 	T& operator()(int x, int y) {
 		return mData[y * mWidth + x];
 	}
 
-	// ³£Á¿°æ±¾£ºÖ»ÄÜ¶Á
+	// å¸¸é‡ç‰ˆæœ¬ï¼šåªèƒ½è¯»
 	const T& operator()(int x, int y) const {
 		return mData[y * mWidth + x];
 	}
 
 
-	//ÕûÌåÇå³ÉÄ³¸öÖµ
+	//æ•´ä½“æ¸…æˆæŸä¸ªå€¼
 	void clear(const T& value)
 	{
 		std::fill(mData.begin(), mData.end(), value);
 	}
 
-	//»ñÈ¡¿í¶ÈºÍ¸ß¶È
+	//è·å–å®½åº¦å’Œé«˜åº¦
 	int Width() const { return mWidth; }
 	int Height() const { return mHeight; }
 
-	//»ñÈ¡µ×²ãÊı¾İÖ¸Õë
+	//è·å–åº•å±‚æ•°æ®æŒ‡é’ˆ
 	T* data() { return mData.data(); }
+
+	// å¸¸é‡ç‰ˆæœ¬ï¼šåªè¯»è®¿é—®åº•å±‚æ•°æ®
+	const T* data() const { return mData.data(); }
 
 private:
 	int mWidth = 0;
@@ -45,6 +48,6 @@ private:
 
 };
 
-//Á½ÖÖ³£ÓÃÊµÀı
+//ä¸¤ç§å¸¸ç”¨å®ä¾‹
 using ColorBuffer = Buffer<uint32_t>;
 using DepthBuffer = Buffer<float>;

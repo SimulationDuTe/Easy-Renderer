@@ -1,4 +1,4 @@
-#include "OBJLoader.h"
+ï»¿#include "OBJLoader.h"
 #include <fstream>
 #include <sstream>
 
@@ -7,7 +7,7 @@ bool loadOBJ(Mesh& mesh, const std::string& path)
     std::ifstream file(path);
     if (!file) return false;
 
-    // Çå¿Õ¾ÉÊı¾İ
+    // æ¸…ç©ºæ—§æ•°æ®
     mesh.vertices.clear();
     mesh.Normals.clear();
     mesh.Textures.clear();

@@ -28,6 +28,10 @@ Release/
 x64/
 x86/
 
+# 文档
 DESIGN.md
 ARCHITECTURE.md
-AGENTS.md".reasonix/" 
+AGENTS.md
+
+# 工具
+.reasonix/

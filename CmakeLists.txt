@@ -29,6 +29,11 @@ target_include_directories(EasyRenderer PRIVATE
 	vendored/stb_image
 )
 
+# 源文件里含中文注释，用 UTF-8 保存；MSVC 默认按本地代码页(936)解析会报错，显式指定 /utf-8
+if(MSVC)
+    target_compile_options(EasyRenderer PRIVATE /utf-8)
+endif()
+
 #---单exe
 if(MINGW)
     target_link_options(EasyRenderer PRIVATE -static-libgcc -static-libstdc++)

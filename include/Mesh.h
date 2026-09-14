@@ -1,16 +1,16 @@
-#pragma once 
+ï»¿#pragma once 
 
 #include "Vec3.h"
 #include <vector>
 #include <string>
 #include <algorithm>
 
-//Ãæ
+//é¢
 struct Face
 {
-	int v[3];//¶¥µã
-	int vt[3];//ÎÆÀí
-	int vn[3];//·¨Ïß
+	int v[3];//é¡¶ç‚¹
+	int vt[3];//çº¹ç†
+	int vn[3];//æ³•çº¿
 };
 
 struct Mesh

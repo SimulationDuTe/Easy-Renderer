@@ -1,0 +1,63 @@
+﻿#pragma once
+
+#include <cstdio>
+#include <memory>
+#include <string>
+
+#include "Mesh.h"
+#include "Matrix4.h"
+#include "texture.h"
+#include "OBJLoader.h"
+
+
+//每个模型的变换参数，平移 / 旋转(弧度) / 缩放。
+struct TransformParameters
+{
+	Vec3 Translation = Vec3(0, 0, 0);
+	Vec3 rotation = Vec3(0, 0, 0);
+	Vec3 Scaling = Vec3(1, 1, 1);
+};
+
+
+// 一个模型 = 网格 + 贴图 + 世界变换 + 包围盒。
+struct Model
+{
+	Mesh mesh;
+	std::unique_ptr<texture> tex;
+	AABox box;
+
+	TransformParameters transform;      // 想在哪、转多少、缩多大
+	float angularSpeed = 0.01f;         // 绕 Y 的转速（演示用）
+	Matrix4 modelMatrix = Matrix4::Identity();
+
+
+	// 加载网格和贴图；网格失败直接失败，贴图失败也返回 false（失败时 sample 会兜底洋红）
+	bool Load(const std::string& meshPath, const std::string& texPath)
+	{
+		//加载模型
+		if (!loadOBJ(mesh, meshPath))
+		{
+			printf("Failed to load OBJ: %s\n", meshPath.c_str());
+			return false;
+		}
+		//创建包围盒
+		box = BuildAABB(mesh);
+
+		//加载纹理
+		tex = std::make_unique<texture>();
+		return tex->Load(texPath);
+	}
+
+
+	// 由 transform 重算世界矩阵。
+	// 注意：A*B 表示"先 B 后 A"，所以写在最右边的最先应用：
+	// 先缩放 → 再绕 Z → X → Y 旋转 → 最后平移。
+	void UpdateModelMatrix()
+	{
+		modelMatrix = Matrix4::Translation(transform.Translation.x, transform.Translation.y, transform.Translation.z)
+			* Matrix4::RotationY(transform.rotation.y)
+			* Matrix4::RotationX(transform.rotation.x)
+			* Matrix4::RotationZ(transform.rotation.z)
+			* Matrix4::Scale(transform.Scaling.x, transform.Scaling.y, transform.Scaling.z);
+	}
+};

@@ -96,6 +96,23 @@ struct Matrix4
 		return r;
 	}
 
+	//缩放矩阵
+	/*
+	[sx  0   0   0]
+	[ 0  sy  0   0]
+	[ 0   0  sz  0]
+	[ 0   0   0   1]
+	*/
+	static Matrix4 Scale(float sx, float sy, float sz)
+	{
+		Matrix4 r = Identity();
+		r.matrix[0][0] = sx;
+		r.matrix[1][1] = sy;
+		r.matrix[2][2] = sz;
+		return r;
+	}
+
+
 	//透视投影矩阵
 	//参数：FOV,屏幕宽高比，近裁剪面，远裁剪面
 	static Matrix4 perspective(float fovDeg, float aspect, float n, float f) {

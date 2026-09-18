@@ -34,13 +34,15 @@ public:
 		zBuffer = std::make_unique<DepthBuffer>(W, H);
 
 		//光照方向（现固定）
-		shader.lightDir = Vec3(0.0f, 0.0f, 1.0f).normalized();
+		shader.lightDir = Vec3(-0.6f, 0.4f, 1.0f).normalized();
 
 		//加载模型
 		// 场景：两个模型，一左一右，验证每个模型独立变换
 		Models.emplace_back();
 		Models.back().transform.Translation = Vec3(-1.5f, 0.0f, 0.0f);
-		if (!Models.back().Load("scenes/diablo3_pose.obj", "scenes/diablo3_pose_diffuse.png"))
+		if (!Models.back().Load("scenes/diablo3_pose.obj",
+			"scenes/diablo3_pose_diffuse.png",
+			"scenes/test_normal.png"))
 		{
 			printf("Failed to load model\n");
 			return false;
@@ -49,8 +51,10 @@ public:
 		Models.emplace_back();
 		Models.back().transform.Translation = Vec3(1.5f, 0.0f, 0.0f);
 		Models.back().transform.Scaling = Vec3(0.5f, 0.5f, 0.5f);
-		Models.back().angularSpeed = 0.02f;   // 转快一点，一眼看出是独立转速
-		if (!Models.back().Load("scenes/diablo3_pose.obj", "scenes/diablo3_pose_diffuse.png"))
+		Models.back().angularSpeed = 0.02f;   // 转的快一点
+		if (!Models.back().Load("scenes/diablo3_pose.obj",
+			"scenes/diablo3_pose_diffuse.png",
+			"scenes/test_normal.png"))
 		{
 			printf("Failed to load model\n");
 			return false;
@@ -95,7 +99,7 @@ public:
 		for (auto& model : Models)
 		{
 
-			// 模型矩阵：绕 Y 轴旋转(	//model.modelMatrix = Matrix4::RotationY(angle);)
+			
 		
 			//每个模型用自己的转速绕 Y 转，
 			model.transform.rotation.y += model.angularSpeed;
@@ -112,13 +116,13 @@ public:
 			if (frustum.cull(model.box)) continue;
 
 			// 每个模型用自己的贴图
-			shader.texture = model.tex.get();
-
+			shader.albedoT  = model.tex.get();
+			shader.normalT = model.normalTex.get();
 
 			//遍历所有面
 			for (auto& f : model.mesh.Faces)
 			{
-				Vec3 worldPos[3], worldNormal[3], worldUV[3], clip[3];
+				Vec3 worldPos[3], worldNormal[3], worldUV[3], worldTangent[3], clip[3];
 				for (int i = 0; i < 3; ++i)
 				{
 					//顶点：
@@ -136,6 +140,12 @@ public:
 						Vec3 e2 = model.mesh.vertices[f.v[2]] - model.mesh.vertices[f.v[0]];
 						worldNormal[i] = model.modelMatrix.TransFormDir(e1.cross(e2).normalized());
 					}
+
+					// 切线：局部 → 世界
+					if (f.v[i] >= 0 && f.v[i] < (int)model.mesh.tangents.size())
+						worldTangent[i] = model.modelMatrix.TransFormDir(model.mesh.tangents[f.v[i]]);
+					else
+						worldTangent[i] = worldNormal[i];   
 
 					//纹理
 					if (f.vt[i] >= 0)
@@ -156,7 +166,7 @@ public:
 
 				//顶点着色器;
 				for (int i = 0; i < 3; ++i)
-					clip[i] = shader.Vertex(worldPos[i], worldNormal[i], worldUV[i], i);
+					clip[i] = shader.Vertex(worldPos[i], worldNormal[i], worldUV[i], worldTangent[i],i);
 
 				//透视除法之前，保存每顶点 1/w（PerspectiveDivision 会把 w 设成 1，必须提前存）
 				float invW[3];
@@ -194,7 +204,7 @@ private:
 	//Buffer 的构造函数需要 w/h，而 w/h 在 StartUp 时才知道。
 	std::unique_ptr<ColorBuffer> frameBuffer;//帧缓冲区
 	std::unique_ptr<DepthBuffer> zBuffer;//深度缓冲区
-	TextureShader shader;
+	NormalMapShader shader;
 	std::vector<Model> Models;//模型列表
 
 

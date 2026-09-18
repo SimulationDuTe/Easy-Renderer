@@ -23,16 +23,18 @@ struct TransformParameters
 struct Model
 {
 	Mesh mesh;
-	std::unique_ptr<texture> tex;
+	std::unique_ptr<texture> tex;//纹理
+	std::unique_ptr<texture> normalTex; //法线贴图
 	AABox box;
 
 	TransformParameters transform;      // 想在哪、转多少、缩多大
 	float angularSpeed = 0.01f;         // 绕 Y 的转速（演示用）
-	Matrix4 modelMatrix = Matrix4::Identity();
+	Matrix4 modelMatrix = Matrix4::Identity(); //空矩阵
+
 
 
 	// 加载网格和贴图；网格失败直接失败，贴图失败也返回 false（失败时 sample 会兜底洋红）
-	bool Load(const std::string& meshPath, const std::string& texPath)
+	bool Load(const std::string& meshPath, const std::string& texPath, const std::string& normalPath = "")
 	{
 		//加载模型
 		if (!loadOBJ(mesh, meshPath))
@@ -45,7 +47,17 @@ struct Model
 
 		//加载纹理
 		tex = std::make_unique<texture>();
-		return tex->Load(texPath);
+		if (!tex->Load(texPath)) return false;
+
+		//加载法线贴图（可选）
+		if (!normalPath.empty())
+		{
+			normalTex = std::make_unique<texture>();
+			if (!normalTex->Load(normalPath)) return false;
+		}
+
+		mesh.BuildTangentSpace();   //计算切线
+		return true;
 	}
 
 

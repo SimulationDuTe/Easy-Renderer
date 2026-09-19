@@ -116,7 +116,7 @@ struct Matrix4
 	//透视投影矩阵
 	//参数：FOV,屏幕宽高比，近裁剪面，远裁剪面
 	static Matrix4 perspective(float fovDeg, float aspect, float n, float f) {
-		float t = 1.0f / tanf(fovDeg * 0.5f * (float)PI/ 180.0f);  // 焦距
+		float t = 1.0f / tanf(fovDeg * 0.5f * (float)PI / 180.0f);  // 焦距
 		Matrix4 r;
 		r.matrix[0][0] = t / aspect;
 		r.matrix[1][1] = t;

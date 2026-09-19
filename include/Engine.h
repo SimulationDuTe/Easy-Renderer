@@ -23,7 +23,10 @@ public:
         if (!renderManager.StartUp(display.Width(), display.Height())) return false;
 
         //加载主场景：从文件读场景数据
-        if (!sceneManager.AddScene("main", "scenes/scenel.txt")) return false;
+        if (sceneManager.AddScene("main", "scenes/scene1.txt") == (size_t)-1) return false;
+        if (sceneManager.AddScene("secend", "scenes/scene2.txt") == (size_t)-1) return false;
+        if (sceneManager.AddScene("third", "scenes/scene3.txt") == (size_t)-1) return false;
+
 
         return true;
     }
@@ -32,30 +35,39 @@ public:
     // 每个循环 = 一帧
     void Run()
     {
-        bool quit = false;
-
-        // 主循环：直到收到退出信号
-        while (!quit)
+        while (true)
         {
-            // 取当前场景
-            Scene* scene = sceneManager.GetCurrent();
+            //处理本帧所有 SDL 事件，翻译成高层输入意图
+            InputState s = input.Poll();
 
-            // 防御：没有场景就退出，避免空指针崩溃
+            // 收到窗口关闭等退出请求，直接跳出主循环
+            if (s.quit) break;
+
+            // 2. 数字键 1-9 → 场景切换
+            if (s.switchSceneIndex > 0)
+            {
+                size_t index = (size_t)(s.switchSceneIndex - 1);
+
+                if (index >= sceneManager.GetSceneCount())
+                    printf("No scene at index %d\n", s.switchSceneIndex);
+                else
+                    sceneManager.SwitchToIndex(index);
+            }
+
+            //取出当前场景，没有场景就没法继续，直接退出
+            Scene* scene = sceneManager.GetCurrent();
             if (!scene) break;
 
-            // 输入处理：读鼠标键盘 → 更新相机
-            quit = input.ProcessEvents(scene->camera);
+            // 4. 把输入意图应用到当前场景的相机上
+            scene->camera.Orbit(s.orbitYaw, s.orbitPitch);
+            scene->camera.Zoom(s.zoomFactor);
 
-            // 更新场景：物理、动画、状态机等
+            //更新场景逻辑（动画,变换等）→ 渲染到帧缓冲 → 呈现到窗口
             scene->UpDate();
-
-            // 渲染：把场景画到 framebuffer 里
             renderManager.Render(*scene,
                 display.Width(),
                 display.Height(),
                 display.PixelFormat());
-
-            // 显示：把 framebuffer 内容推到屏幕上
             display.Present(renderManager.GetFramebuffer());
         }
     }

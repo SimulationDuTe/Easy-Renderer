@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <cmath>
 #include "Matrix4.h"
 #include "Mesh.h"
@@ -29,12 +29,12 @@ struct Frustum
             {r1[0] + r3[0], r1[1] + r3[1], r1[2] + r3[2], r1[3] + r3[3]}, // bottom = r1 + r3
             {r3[0] - r1[0], r3[1] - r1[1], r3[2] - r1[2], r3[3] - r1[3]}, // top    = r3 - r1
             {r3[0] - r2[0], r3[1] - r2[1], r3[2] - r2[2], r3[3] - r2[3]}, // near   = r3 - r2  <- 反向-Z
-            {r2[0] + r3[0], r2[1] + r3[1], r2[2] + r3[2], r2[3] + r3[3]}, // far    = r2 + r3  <- 方向-Z
+            {r2[0] + r3[0], r2[1] + r3[1], r2[2] + r3[2], r2[3] + r3[3]}  // far    = r2 + r3  <- 方向-Z
         };
 
         // 转到 m 所作用的空间：
-        //viewProj 把世界坐标变到裁剪空间。现在局部空间做剔除，平面方程也要变到局部空间。
-        //用转置矩阵变换平面。
+        // viewProj 把世界坐标变到裁剪空间。现在局部空间做剔除，平面方程也要变到局部空间。
+        // 用转置矩阵变换平面。
         for (int i = 0; i < 6; ++i)
         {
             float a = clip[i][0], b = clip[i][1], c = clip[i][2], d = clip[i][3];

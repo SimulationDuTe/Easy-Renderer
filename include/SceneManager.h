@@ -11,32 +11,65 @@ class SceneManager
 {
 public:
 	//注册一个场景，第一个添加的自动成为当前场景
-	bool AddScene(const std::string& name, const std::string& configPath)
+	size_t AddScene(const std::string& name, const std::string& configPath)
 	{
 		Scene scene;
 		if (!scene.Load(configPath))
 		{
 			printf("Failed to load scene: %s\n", name.c_str());
-			return false;
+			return (size_t)-1;
 		}
-		scenes[name] = std::move(scene);
-		if (!current_scene) current_scene = &scenes[name];
+
+		size_t index = scenes.size();
+		scenes.push_back(std::move(scene));
+		nameToIndex[name] = index;
+		if (currentIndex == (size_t)-1) currentIndex = index;   // 第一个自动成为当前
+		return index;
+	}
+
+	//获取场景数
+	size_t GetSceneCount() const { return scenes.size(); }
+
+	//获取当前场景
+	Scene* GetCurrent()
+	{
+		return currentIndex == (size_t)-1 ? nullptr : &scenes[currentIndex];
+	}
+
+	// 按 0-based 索引切换
+	bool SwitchToIndex(size_t index)
+	{
+		if (index >= scenes.size()) return false;
+		currentIndex = index;
 		return true;
 	}
 
-	//获取当前场景
-	Scene* GetCurrent() { return current_scene; }
-
-	//切换到指定场景
-	bool SwitchTo(std::string& name)
+	// 按名字切换（ImGui 下拉框/以后用）
+	bool SwitchTo(const std::string& name)
 	{
-		auto it = scenes.find(name);
-		if (it == scenes.end()) return false;
-		current_scene = &it->second;
+		auto it = nameToIndex.find(name);
+		if (it == nameToIndex.end()) return false;
+		currentIndex = it->second;
 		return true;
+	}
+
+	// 给以后 ImGui 运行时建场景用：先建空场景，再往里面塞模型
+	size_t CreateEmptyScene(const std::string& name)
+	{
+		size_t index = scenes.size();
+		scenes.emplace_back();
+		nameToIndex[name] = index;
+		if (currentIndex == (size_t)-1) currentIndex = index;
+		return index;
+	}
+
+	Scene* GetScene(size_t index)
+	{
+		return index < scenes.size() ? &scenes[index] : nullptr;
 	}
 
 private:
-	std::map<std::string, Scene> scenes;
-	Scene* current_scene = nullptr;
+	std::vector<Scene> scenes;                    // 顺序 = 场景序号
+	std::map<std::string, size_t> nameToIndex;    // 名字 → 索引
+	size_t currentIndex = (size_t)-1;             // 当前场景索引
 };

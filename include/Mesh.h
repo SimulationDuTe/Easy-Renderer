@@ -35,7 +35,60 @@ struct Mesh
 		bitangents.assign(nv, Vec3(0, 0, 0));
 		tangentW.assign(nv,0.0f);
 		
-		//遍历三角形，每个三角形算一组 T、B、w，累加到三个顶点
+
+		// 如果 OBJ 的 vn 数和顶点数一致，直接用 Normals；
+		// 否则（chest 这种 vn 比 v 少，或 firehydrant 这种 vn 和 v 不是一一对应）
+		// 用面法线累加平均，保证访问不越界。
+		std::vector<Vec3> vertexNormals(nv, Vec3(0, 0, 0));
+
+		if ((int)Normals.size() == nv)
+		{
+			vertexNormals = Normals;
+		}
+		else
+		{
+			// 逐面、逐角处理：优先用 OBJ 的 vn，无效时用面法线兜底
+			for (auto& f : Faces)
+			{
+				// 先算这个面的几何法线（兜底用）
+				Vec3 e1 = vertices[f.v[1]] - vertices[f.v[0]];
+				Vec3 e2 = vertices[f.v[2]] - vertices[f.v[0]];
+				Vec3 fn = e1.cross(e2).normalized();
+				if (fn.dot(fn) < 1e-12f) continue;   // 退化三角形，跳过
+
+				for (int k = 0; k < 3; ++k)
+				{
+					int vi = f.v[k];                     // 顶点索引
+					if (vi < 0 || vi >= nv) continue;    // 顶点索引越界保护
+
+					if (f.vn[k] >= 0 && f.vn[k] < (int)Normals.size())//防止越界，f.vn[k] 索引合法 -> 就能保留 OBJ 法线"
+					{
+						//优先：OBJ 提供的法线
+						//一个顶点被多个面共享，每个面都贡献一条法线，累加后归一化得到"平均方向"
+						vertexNormals[vi] = vertexNormals[vi] + Normals[f.vn[k]];
+					}
+					else
+					{
+						//兜底：面法线
+						vertexNormals[vi] = vertexNormals[vi] + fn;
+					}
+				}
+			}
+
+			// 归一化
+			for (int i = 0; i < nv; ++i)
+			{
+				float lenSq = vertexNormals[i].dot(vertexNormals[i]);
+				if (lenSq < 1e-12f)
+					vertexNormals[i] = Vec3(0, 1, 0);   // 极端情况：完全没累加到，给个默认
+				else
+					vertexNormals[i] = vertexNormals[i].normalized();
+			}
+		}
+
+
+		//遍历三角形，每个三角形算一组 T、B、w，累加到三个顶点，
+		//为什么不赋值：赋值会让后一个面覆盖前一个面的贡献，导致法线不连续、模型出现硬边和光照接缝
 		for (auto& f : Faces)
 		{
 			//vt为u，v索引，没有 UV，就算不出切线，因为切线依赖 UV 梯度。直接跳过。
@@ -91,7 +144,7 @@ struct Mesh
 		// 顶点归一化 + 正交化
 		for (int i = 0; i < nv; ++i)
 		{
-			Vec3 N = Normals[i];
+			Vec3 N = vertexNormals[i]; ;
 			Vec3 T = tangents[i];
 
 			// 兜底：没有任何带 UV 的面用到这个顶点

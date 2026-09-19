@@ -10,7 +10,7 @@
 class Camera
 {
 public:
-	//旋转：pitch 夹紧属于相机自己的不变量
+	//旋转：pitch 属于相机自己的不变量
 	void Orbit(float deltaYaw, float deltaPitch)
 	{
 		yaw += deltaYaw;

@@ -12,6 +12,18 @@ struct Vec3
 	//减法
 	Vec3 operator-(const Vec3& o) const { return Vec3(x - o.x, y - o.y, z - o.z, w - o.w); }
 
+	//Vec3 * Vec3（逐分量乘）
+	Vec3 operator*(const Vec3& o) const
+	{
+		return Vec3(x * o.x, y * o.y, z * o.z);
+	}
+
+
+	//Vec3 / float
+	Vec3 operator/(float s) const 
+	{
+		return Vec3(x / s, y / s, z / s);
+	}
 
 	//点乘(其实在衡量：两个向量方向有多一致。)
 	//a·b = |a||b|cos(θ)。当a、b都是单位向量时，a·b = cos(θ)。

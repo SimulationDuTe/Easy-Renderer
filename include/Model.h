@@ -25,6 +25,9 @@ struct Model
 	Mesh mesh;
 	std::unique_ptr<texture> tex;//纹理
 	std::unique_ptr<texture> normalTex; //法线贴图
+	std::unique_ptr<texture> roughTex; //粗糙度贴图
+	std::unique_ptr<texture> metalTex; //金属度贴图
+	std::unique_ptr<texture> aoTex;	   //AO图
 	AABox box;
 
 	TransformParameters transform;      // 想在哪、转多少、缩多大
@@ -34,7 +37,12 @@ struct Model
 
 
 	// 加载网格和贴图；网格失败直接失败，贴图失败也返回 false（失败时 sample 会兜底洋红）
-	bool Load(const std::string& meshPath, const std::string& texPath, const std::string& normalPath = "")
+	bool Load(const std::string& meshPath,
+		const std::string& texPath,
+		const std::string& normalPath = "",
+		const std::string& roughPath = "",
+		const std::string& metalPath = "",
+		const std::string& aoPath = "")
 	{
 		//加载模型
 		if (!loadOBJ(mesh, meshPath))
@@ -49,11 +57,29 @@ struct Model
 		tex = std::make_unique<texture>();
 		if (!tex->Load(texPath)) return false;
 
-		//加载法线贴图（可选）
+		//加载法线贴图
 		if (!normalPath.empty())
 		{
 			normalTex = std::make_unique<texture>();
 			if (!normalTex->Load(normalPath)) return false;
+		}
+		//加载粗糙度图
+		if (!roughPath.empty())
+		{
+			roughTex = std::make_unique<texture>();
+			if (!roughTex->Load(roughPath)) return false;
+		}
+		//加载金属度图						
+		if (!metalPath.empty())
+		{
+			metalTex = std::make_unique<texture>();
+			if (!metalTex->Load(metalPath)) return false;
+		}
+		//加载AO图						
+		if (!aoPath.empty())
+		{
+			aoTex = std::make_unique<texture>();
+			if (!aoTex->Load(aoPath)) return false;
 		}
 
 		mesh.BuildTangentSpace();   //计算切线

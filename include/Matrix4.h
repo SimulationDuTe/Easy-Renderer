@@ -186,16 +186,26 @@ struct Matrix4
 		return r;
 	}
 
+	// —— 变换方向向量（法线、切线、光线方向等）——
+	// 只应用旋转和缩放，忽略平移
+	// 因为方向没有"位置"，平移对方向没有意义
 	Vec3 TransFormDir(const Vec3& v) const
 	{
+		// 只用矩阵左上角 3×3 部分（旋转+缩放）
+		// 不加第四列（平移）
 		return Vec3(
 			matrix[0][0] * v.x + matrix[0][1] * v.y + matrix[0][2] * v.z,
 			matrix[1][0] * v.x + matrix[1][1] * v.y + matrix[1][2] * v.z,
 			matrix[2][0] * v.x + matrix[2][1] * v.y + matrix[2][2] * v.z);
 	}
 
+
+	// —— 变换位置点（顶点坐标）——
+	// 应用完整的变换：旋转 + 缩放 + 平移
 	Vec3 TransformPoint(const Vec3& v) const
 	{
+		// 用完整 3×4 部分（旋转+缩放+平移）
+		// 多加第四列：matrix[0][3]、matrix[1][3]、matrix[2][3] 是平移量
 		return Vec3(
 			matrix[0][0] * v.x + matrix[0][1] * v.y + matrix[0][2] * v.z + matrix[0][3],
 			matrix[1][0] * v.x + matrix[1][1] * v.y + matrix[1][2] * v.z + matrix[1][3],

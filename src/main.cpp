@@ -2,8 +2,8 @@
 
 #include "Engine.h"
 
-// 程序入口：只负责创建 Engine 并启动，所有具体逻辑都在各子系统中
-int main(int argc, char* argv[])
+//程序入口：只负责创建 Engine 并启动，所有具体逻辑都在各子系统中
+int SDL_main(int argc, char* argv[])
 {
 	Engine engine;
 	if (!engine.StartUp(1200,720))

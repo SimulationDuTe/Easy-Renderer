@@ -40,7 +40,7 @@ public:
 	void BeginFrame(const Camera& camera, int w, int h)
 	{
 		Matrix4 view = camera.GetViewMatrix();
-		Matrix4 projection = Matrix4::perspective(60.0f, (float)w / h, 0.1f, 100.0f);
+		Matrix4 projection = Matrix4::perspective(camera.GetFov(), (float)w / h, 0.1f, 100.0f);
 		shader.viewProj = projection * view;
 		shader.cameraPos = camera.GetPosition();
 

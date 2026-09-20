@@ -59,8 +59,17 @@ public:
             if (!scene) break;
 
             // 4. 把输入意图应用到当前场景的相机上
+            // 按 F 切换环绕/自由模式
+            if (s.toggleFreeMode) scene->camera.ToggleFreeMode();
+
             scene->camera.Orbit(s.orbitYaw, s.orbitPitch);
             scene->camera.Zoom(s.zoomFactor);
+            scene->camera.AddFov(s.fovDelta);
+
+            // 自由模式移动（环绕模式下 Move 内部直接忽略）
+            const float moveSpeed = 0.1f;
+            scene->camera.Move(s.moveForward * moveSpeed, s.moveRight * moveSpeed, 0.0f);
+
 
             //更新场景逻辑（动画,变换等）→ 渲染到帧缓冲 → 呈现到窗口
             scene->UpDate();

@@ -23,6 +23,20 @@ add_executable(EasyRenderer ${RENDERER_SOURCES})
 #----链接静态SDL3
 target_link_libraries(EasyRenderer PRIVATE SDL3::SDL3)
 
+#----OpenMP 多线程
+#find_package(OpenMP REQUIRED)
+#target_link_libraries(EasyRenderer PRIVATE OpenMP::OpenMP_CXX)
+
+# MSVC下手动开启OpenMP，绕开FindOpenMP探测失败问题
+if(MSVC)
+    target_compile_options(EasyRenderer PRIVATE /openmp)
+else()
+    # GCC/Clang
+    target_compile_options(EasyRenderer PRIVATE -fopenmp)
+    target_link_libraries(EasyRenderer PRIVATE -fopenmp)
+endif()
+
+
 #---头文件
 target_include_directories(EasyRenderer PRIVATE
 	include

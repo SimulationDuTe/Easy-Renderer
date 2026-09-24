@@ -4,6 +4,7 @@
 #include "Matrix4.h"
 #include "texture.h"
 #include "Gamma.h"
+#include "Light.h"
 
 #include <algorithm>
 
@@ -256,6 +257,8 @@ struct NormalMapShader : Shader
 // Cook-Torrance PBR（金属度/粗糙度工作流），在切线空间做直接光。
 struct PBRShader : Shader
 {
+	static const int MAX_LIGHTS = 4;   // 最多 4 个光源（
+
 	Matrix4 viewProj;
 	texture* albedoT = nullptr;
 	texture* normalT = nullptr;
@@ -263,11 +266,13 @@ struct PBRShader : Shader
 	texture* metalT = nullptr;
 	texture* aoT = nullptr;
 
-	Vec3 lightDir, cameraPos;
-	Vec3 lightColor = Vec3(1, 1, 1);
+	const BaseLight* lights = nullptr;  // 指向 Scene 的光源数组（只读）
+	int numLights = 0;
+	Vec3 cameraPos;
 	float ambientStrength = 0.02f;
+	float mipLevel = 0.0f;   // 当前三角形的 mip LOD，由 EasyRenderer 在阶段 2 画之前设置
 
-	Vec3 varyingUV[3], varyingLightDir[3], varyingViewDir[3];
+	Vec3 varyingUV[3],varyingLightDir[3][MAX_LIGHTS], varyingViewDir[3];
 
 	Vec3 Vertex(const Vec3& pos, const Vec3& normal, const Vec3& uv, const Vec3& tangent, int index) override
 	{
@@ -277,11 +282,16 @@ struct PBRShader : Shader
 		T = (T - N * N.dot(T)).normalized();   // Gram-Schmidt：让 T 垂直于 N
 		Vec3 B = N.cross(T);
 
-		Vec3 L = lightDir;                        // 世界空间光方向
+		
 		Vec3 V = (cameraPos - pos).normalized();  // 世界空间视线方向
+		
 
 		// 把世界方向转到切线空间：切空间坐标 = 世界向量分别点乘 T/B/N
-		varyingLightDir[index] = Vec3(T.dot(L), B.dot(L), N.dot(L));
+		for (int l = 0; l < numLights && l < MAX_LIGHTS; ++l)
+		{
+			Vec3 L = lights[l].Direction();   // 世界空间光方向
+			varyingLightDir[index][l] = Vec3(T.dot(L), B.dot(L), N.dot(L)); //把世界方向转到切线空间
+		}
 		varyingViewDir[index] = Vec3(T.dot(V), B.dot(V), N.dot(V));
 		varyingUV[index] = uv;
 
@@ -345,72 +355,120 @@ struct PBRShader : Shader
 		return F0 + (Vec3(1, 1, 1) - F0) * x5;
 	}
 
+	// （旧版多光源 Fragment 已删除，统一使用下面的 SIMD + mipmap 版本）
+
+
+
 	Vec3 Fragment(float u, float v) override
 	{
+		// 透视校正插值
 		// u,v 是重心坐标；三个顶点数据按 (1-u-v),u,v 加权平均到当前像素
 		Vec3 uv = varyingUV[0] * (1 - u - v) + varyingUV[1] * u + varyingUV[2] * v;
-		// L/V 线性插值后长度会变短，必须重新归一化
-		Vec3 L = (varyingLightDir[0] * (1 - u - v) + varyingLightDir[1] * u + varyingLightDir[2] * v).normalized();
+		// V-线性插值后长度会变短，必须重新归一化
 		Vec3 V = (varyingViewDir[0] * (1 - u - v) + varyingViewDir[1] * u + varyingViewDir[2] * v).normalized();
-	
-		//albedo：颜色贴图 → sRGB 解码 → 0~1 线性
-		//贴图是 sRGB 编码的，必须解码到线性空间才能参与光照
-		//默认白色 = 最中性，不改变光照颜色；-> 因为 albedoT 是指针
-		Vec3 albedoSrgb = albedoT ? albedoT->sample(uv.x, uv.y) : Vec3(255, 255, 255);
-		//解码
+
+		// 采样（albedo 用三线性 mip；其余先保持双线性）
+		// albedo：颜色贴图 → sRGB 解码 → 0~1 线性
+		// 贴图是 sRGB 编码的，必须解码到线性空间才能参与光照
+		// 默认白色 = 最中性，不改变光照颜色；-> 因为 albedoT 是指针
+		Vec3 albedoSrgb = albedoT ? albedoT->sampleMip(uv.x, uv.y, mipLevel) : Vec3(255, 255, 255);
 		Vec3 albedo = Vec3(SrgbToLinear(albedoSrgb.x), SrgbToLinear(albedoSrgb.y), SrgbToLinear(albedoSrgb.z)) / 255.0f;
 
 		// 法线贴图：方向，不解码
 		// 默认 (128,128,255) 解码后 = (0,0,1)，即"朝外"，是没法线贴图时的正确默认
-		Vec3 n = normalT ? normalT->sample(uv.x, uv.y) : Vec3(128, 128, 255); 
+		Vec3 nrm = normalT ? normalT->sample(uv.x, uv.y) : Vec3(128, 128, 255);
 		// [0,255] → [-1,1]：除以 127.5（255 的一半）再减 1；归一化防 8bit 量化误差
-		Vec3 N = Vec3(n.x / 127.5f - 1.0f, n.y / 127.5f - 1.0f, n.z / 127.5f - 1.0f).normalized();
+		Vec3 N = Vec3(nrm.x / 127.5f - 1.0f, nrm.y / 127.5f - 1.0f, nrm.z / 127.5f - 1.0f).normalized();
 
-
-		// 粗糙度/金属度：单通道数据，只取 r 分量；默认值分别是"中等粗糙"和"非金属"
+		// 粗糙度/金属度/AO：单通道数据，只取 r 分量；默认值分别是"中等粗糙"、"非金属"、"无遮挡"
 		float roughness = roughT ? roughT->sample(uv.x, uv.y).x / 255.0f : 0.5f;
 		float metallic = metalT ? metalT->sample(uv.x, uv.y).x / 255.0f : 0.0f;
 		float ao = aoT ? aoT->sample(uv.x, uv.y).x / 255.0f : 1.0f;
 		roughness = std::max(roughness, 0.05f);   // 防止除零和纯黑：α=0 时 GGX 会炸
 
-
-		// 光照需要的几个夹角余弦；clamp 到 0：背面不参与光照，负值会让后续公式乱套
-		float NdotV = std::max(0.0f, N.dot(V));
-		float NdotL = std::max(0.0f, N.dot(L));
-		Vec3 H = (L + V).normalized();   // 半程向量：L 和 V 的角平分线，微面法线朝向它才能把光从 L 弹到 V
-		float NdotH = std::max(N.dot(H), 0.0f);
-
+		// NdotV：法线·视线，只算一次（所有光源共用）
+		float NdotV = std::max(N.dot(V), 0.0f);
 
 		// F0：非金属 0.04，金属用 albedo（金属反射自己的颜色）
 		// 用 metallic 线性插值，统一处理金属/非金属/混合材质
 		Vec3 F0 = Vec3(0.04f, 0.04f, 0.04f);
-		F0 = F0 * (1.0f - metallic) + albedo * metallic;//线性插值
-	
-		// 三件套：F 是入射角余弦 = H·V（微面法线近似 H）
-		Vec3 F = FresnelSchlick(std::max(H.dot(V), 0.0f), F0);
-		float D = DistributionGGX(NdotH, roughness);
-		float G = GeometrySmith(NdotV, NdotL, roughness);
+		F0 = F0 * (1.0f - metallic) + albedo * metallic;
+
+		// 实际生效的光源数（防止越界 MAX_LIGHTS）
+		const int n = std::min(numLights, MAX_LIGHTS);
+
+		// 1) 插值每个光源的切线空间方向
+		// 每个光源的 L 只依赖三个顶点的 varyingLightDir，和别的光源无关
+		// ——这是后面能 SIMD 的前提：先把 L 全部算好，SIMD 循环里只读不写 L
+		Vec3 L[MAX_LIGHTS];
+		for (int l = 0; l < n; ++l)
+		{
+			// L-线性插值，再归一化（插值后长度会变短）
+			L[l] = (varyingLightDir[0][l] * (1 - u - v)
+				+ varyingLightDir[1][l] * u
+				+ varyingLightDir[2][l] * v).normalized();
+		}
+
+		// 2) SIMD 循环：迭代互不依赖，结果写数组
+		// 关键点：所有中间量都写成按 l 索引的数组，而不是累加进一个标量
+		// 这样每个 l 的迭代只写自己的槽位，编译器才能安全向量化
+		Vec3  F[MAX_LIGHTS];
+		float Dv[MAX_LIGHTS];
+		float Gv[MAX_LIGHTS];
+		float NdotL[MAX_LIGHTS];
+		float invDenom[MAX_LIGHTS];
+		Vec3  specular[MAX_LIGHTS];
+		Vec3  kD[MAX_LIGHTS];
+		Vec3  radiance[MAX_LIGHTS];
+
+#pragma omp simd
+		for (int l = 0; l < n; ++l)
+		{
+			// 半程向量：L 和 V 的角平分线，微面法线朝向它才能把光从 L 弹到 V
+			Vec3 H = (L[l] + V).normalized();
+
+			// 法线·光照方向 / 法线·半程向量，都 clamp 到非负
+			NdotL[l] = std::max(0.0f, N.dot(L[l]));
+			float NdotH = std::max(0.0f, N.dot(H));
+
+			// Cook-Torrance 三件套：F 是入射角余弦 = H·V（微面法线近似 H）
+			F[l] = FresnelSchlick(std::max(H.dot(V), 0.0f), F0);
+			Dv[l] = DistributionGGX(NdotH, roughness);
+			Gv[l] = GeometrySmith(NdotV, NdotL[l], roughness);
+
+				// 除法改倒数乘法，给编译器 rcp 机会
+				// 分母是几何归一化项，max 防掠射角除零
+
+				// 镜面：F·D·G / (4·NdotV·NdotL)；
+				invDenom[l] = 1.0f / std::max(4.0f * NdotV * NdotL[l], 0.001f);
+				specular[l] = F[l] * (Dv[l] * Gv[l]) * invDenom[l];
+
+				// 能量守恒：被镜面反射掉的 F 不能再做漫反射；(1-metallic) 让金属没有漫反射
+				kD[l] = (Vec3(1, 1, 1) - F[l]) * (1.0f - metallic);
 
 
-		// Cook-Torrance 镜面项 + Lambert 漫反射项
-		 // 镜面：F·D·G / (4·NdotV·NdotL)；分母是几何归一化项，max 防掠射角除零
-		Vec3 specular = (F * (D * G)) / std::max(4.0f * NdotV * NdotL, 0.001f);
-		// 能量守恒：被镜面反射掉的 F 不能再做漫反射；(1-metallic) 让金属没有漫反射
-		Vec3 kD = (Vec3(1, 1, 1) - F) * (1.0f - metallic);
-		// Lambert BRDF：除以 π 是为了半球积分能量守恒，不多不少
-		Vec3 diffuse = kD * albedo / PI;
-	
-		// 直接光 + 简易环境光（以后 AO 乘在这里）
-		// (diffuse+specular) 是 BRDF；×NdotL 是余弦定律（斜射变暗）；×lightColor 是光源颜色
-		// + albedo*ambient 让背光面不死黑，模拟间接光
-		Vec3 color = (diffuse + specular) * NdotL * lightColor
-			+ albedo * ambientStrength * ao;// AO 只衰减环境光
+				// BRDF × NdotL × 光源颜色：diffuse 是 kD*albedo/π（/π 保证半球积分守恒），
+				// 加 specular 后乘余弦定律 NdotL，再乘光色
+				//(diffuse+specular) 是 BRDF；×NdotL 是余弦定律（斜射变暗）；×lightColor 是光源颜色
+				radiance[l] = (kD[l] * albedo / PI + specular[l]) * NdotL[l] * lights[l].color;
+		}
+
+		// 3) 求和单独做：累加不放进 SIMD 循环
+		// 归约是迭代间依赖（Lo 被反复读写），放进去会破坏向量化前提，
+		// 所以单独拆出来，让上面的循环保持"纯写数组"的形态
+		Vec3 Lo(0, 0, 0);
+		for (int l = 0; l < n; ++l)
+			Lo = Lo + radiance[l];
+
+		// 环境光 + AO：AO 只衰减环境光，不影响直接光
+		Vec3 color = Lo + albedo * ambientStrength * ao;
 
 		// 0~1 线性 → 0~255 sRGB
 		// 光照全程在线性空间，最后编回 sRGB 才能正确显示（否则偏暗）
 		return Vec3(LinearToSrgb(color.x * 255.0f),
-					LinearToSrgb(color.y * 255.0f),
-					LinearToSrgb(color.z * 255.0f));
+			LinearToSrgb(color.y * 255.0f),
+			LinearToSrgb(color.z * 255.0f));
 	}
+
 
 };

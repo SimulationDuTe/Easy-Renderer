@@ -24,14 +24,14 @@ public:
 		if (!window)
 		{
 			SDL_LogError(SDL_LOG_CATEGORY_ERROR, "CreateWindow failed: %s", SDL_GetError());
-			return 1;
+			return false;
 		}
 		//创建渲染器
 		renderer = SDL_CreateRenderer(window, NULL);
 		if (!renderer)
 		{
 			SDL_LogError(SDL_LOG_CATEGORY_ERROR, "CreateRenderer failed: %s", SDL_GetError());
-			return 1;
+			return false;
 		}
 		//创建帧缓冲区
 		texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);

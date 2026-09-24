@@ -26,26 +26,24 @@ public:
 	{
 		//创建帧缓冲区和深度缓冲区
 		frameBuffer = std::make_unique<ColorBuffer>(W, H);
-		zBuffer = std::make_unique<DepthBuffer>(W, H);
-
-		//光照方向（现固定）
-		shader.lightDir = Vec3(0.0f, 0.0f, 1.0f).normalized();
-		shader.lightColor = Vec3(3.0f, 3.0f, 3.0f);   // HDR 光强
-		shader.ambientStrength = 0.1f;						
+		zBuffer = std::make_unique<DepthBuffer>(W, H);			
 
 		return true;
 	}
 
 	// 每帧开始：清屏 + 用相机算 viewProj
-	void BeginFrame(const Camera& camera, int w, int h)
+	void BeginFrame(const Camera& camera, const std::vector<BaseLight>& lights, int w, int h)
 	{
 		Matrix4 view = camera.GetViewMatrix();
 		Matrix4 projection = Matrix4::perspective(camera.GetFov(), (float)w / h, 0.1f, 100.0f);
 		shader.viewProj = projection * view;
 		shader.cameraPos = camera.GetPosition();
 
-		frameBuffer->clear(0xFF404040);// 颜色清深灰
-		zBuffer->clear(0.0f);			// 深度清最远
+		shader.lights = lights.data();
+		shader.numLights = (int)std::min(lights.size(), (size_t)PBRShader::MAX_LIGHTS);
+
+		frameBuffer->clear(0xFF404040);
+		zBuffer->clear(0.0f);
 	}
 
 
@@ -66,8 +64,11 @@ public:
 		Vec3 clip[3];      // 屏幕空间坐标（已透视除法 + 视口变换）
 		float invW[3];     // 透视校正用
 		Vec3 uv[3];        // varying
-		Vec3 lightDir[3];  // varying
+		Vec3 lightDir[3][PBRShader::MAX_LIGHTS];   // varying：每个顶点 × 每个光源
 		Vec3 viewDir[3];   // varying
+
+		int numLights = 0;
+		float mipLevel = 0.0f;   // 该三角形的 mip LOD：阶段 1 算好，阶段 2 交给 shader
 	};
 
 	// 画一个模型
@@ -167,11 +168,39 @@ public:
 					out.clip[i].z = (out.clip[i].z + 1) * 0.5f;			//NDC → 深度 [0,1]
 				}
 
+				// ---- 计算该三角形的 mip LOD ----
+				// 屏幕空间三角形面积（像素）
+				float sx0 = out.clip[0].x, sy0 = out.clip[0].y;
+				float sx1 = out.clip[1].x, sy1 = out.clip[1].y;
+				float sx2 = out.clip[2].x, sy2 = out.clip[2].y;
+				float screenArea = fabsf((sx1 - sx0) * (sy2 - sy0) - (sx2 - sx0) * (sy1 - sy0)) * 0.5f;
+
+				// UV 空间三角形面积
+				Vec3 duv0 = WorldUV[1] - WorldUV[0];
+				Vec3 duv1 = WorldUV[2] - WorldUV[0];
+				float uvArea = fabsf(duv0.x * duv1.y - duv1.x * duv0.y) * 0.5f;
+
+				// 该三角形覆盖的 texel 面积 = uvArea × 贴图宽 × 贴图高
+				float texelArea = uvArea * model.tex->Width() * model.tex->Height();
+
+				// LOD = 0.5 * log2(texelArea / screenArea)
+				// 屏幕像素比 texel 少（模型缩小）时 LOD > 0，需要更粗糙的 mip
+				float lod = 0.0f;
+				if (screenArea > 1e-8f && texelArea > 1e-8f)
+					lod = 0.5f * log2f(texelArea / screenArea);
+				out.mipLevel = std::max(0.0f, lod);
+
 				//保存 varying（阶段 2 的 Fragment 要用）
 				for (int i = 0; i < 3; ++i)
 				{
 					out.uv[i] = local.varyingUV[i];
-					out.lightDir[i] = local.varyingLightDir[i];
+
+					out.numLights = local.numLights;
+
+					for (int l = 0; l < local.numLights && l < PBRShader::MAX_LIGHTS; ++l)
+						for (int i = 0; i < 3; ++i)
+							out.lightDir[i][l] = local.varyingLightDir[i][l];
+
 					out.viewDir[i] = local.varyingViewDir[i];
 				}
 
@@ -206,9 +235,14 @@ public:
 				for (int i = 0; i < 3; ++i)
 				{
 					local.varyingUV[i] = out.uv[i];
-					local.varyingLightDir[i] = out.lightDir[i];
+					local.numLights = out.numLights;
+					for (int l = 0; l < out.numLights && l < PBRShader::MAX_LIGHTS; ++l)
+						for (int i = 0; i < 3; ++i)
+							local.varyingLightDir[i][l] = out.lightDir[i][l];
 					local.varyingViewDir[i] = out.viewDir[i];
 				}
+
+				local.mipLevel = out.mipLevel;   // 把该三角形的 LOD 交给本线程 shader
 				Rasterizer::DrawTriangleBand(*frameBuffer, *zBuffer, fmt, out.clip, out.invW, local, yStart, yEnd);
 			}
 

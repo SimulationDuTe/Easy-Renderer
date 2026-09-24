@@ -29,7 +29,7 @@ target_link_libraries(EasyRenderer PRIVATE SDL3::SDL3)
 
 # MSVC下手动开启OpenMP，绕开FindOpenMP探测失败问题
 if(MSVC)
-    target_compile_options(EasyRenderer PRIVATE /openmp)
+    target_compile_options(EasyRenderer PRIVATE /openmp /openmp:experimental)
 else()
     # GCC/Clang
     target_compile_options(EasyRenderer PRIVATE -fopenmp)

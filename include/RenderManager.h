@@ -20,7 +20,7 @@ public:
 
 	void Render(Scene& scene, int w, int h, const SDL_PixelFormatDetails* fmt)
 	{
-		renderer.BeginFrame(scene.camera, w, h);
+		renderer.BeginFrame(scene.camera, scene.lights, w, h);
 
 		//构建渲染队列（视锥剔除）
 		std::vector<const Model*> queue;

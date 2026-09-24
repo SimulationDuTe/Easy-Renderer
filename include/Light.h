@@ -24,7 +24,7 @@ struct BaseLight
         case 'o'://x，y绕z轴转
             position.x = std::sin(angle) * radius;
             position.y = std::cos(angle) * radius;
-            position.z = 0.5f;//偏一点，避免纯平面
+            position.z = -0.5f;//偏到相机一侧（-z），保证正面可见
             break;
         case 'c':// 颜色循环：RGB 三通道用不同频率的正弦波
             color.x = (std::sin(angle) + 1.0f) * 0.5f;

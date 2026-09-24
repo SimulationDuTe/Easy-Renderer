@@ -2,6 +2,9 @@
 
 #include <SDL3/SDL.h>
 
+#include "imgui_impl_sdl3.h"
+
+
 // 一帧内所有输入意图。
 // 主循环每帧调一次 Poll()，返回这个结构体。
 struct InputState
@@ -15,6 +18,7 @@ struct InputState
     float moveForward = 0.0f;       // W(+1) / S(-1)
     float moveRight = 0.0f;         // D(+1) / A(-1)
     bool toggleFreeMode = false;    // 按 F 切换环绕/自由
+    bool toggleFullscreen = false;  // 按 F11 切换全屏
 };
 
 class InputManager
@@ -29,6 +33,7 @@ public:
         // 遍历事件队列
         while (SDL_PollEvent(&event))
         {
+            ImGui_ImplSDL3_ProcessEvent(&event);   // 先让 ImGui 处理，再走我们的输入
             switch (event.type)
             {
             case SDL_EVENT_QUIT:
@@ -74,6 +79,10 @@ public:
                 else if (event.key.key == SDLK_D) keyD = true;
                 // F：切换自由/环绕模式
                 else if (event.key.key == SDLK_F) s.toggleFreeMode = true;
+                // F11：切换全屏
+                else if (event.key.key == SDLK_F11) s.toggleFullscreen = true;
+                // ESC：退出
+                else if (event.key.key == SDLK_ESCAPE) s.quit = true;
                 break;
 
             case SDL_EVENT_KEY_UP:

@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "Scene.h"
 
@@ -51,6 +52,26 @@ public:
 		if (it == nameToIndex.end()) return false;
 		currentIndex = it->second;
 		return true;
+	}
+
+	// 当前场景索引（ImGui 下拉框用）
+	size_t GetCurrentIndex() const { return currentIndex; }
+
+	// 按索引取场景名
+	std::string GetSceneName(size_t index) const
+	{
+		for (auto& kv : nameToIndex)
+			if (kv.second == index) return kv.first;
+		return "";
+	}
+
+	// 按索引顺序返回所有场景名（下拉框选项）
+	std::vector<std::string> GetSceneNames() const
+	{
+		std::vector<std::string> names(scenes.size());
+		for (auto& kv : nameToIndex)
+			if (kv.second < names.size()) names[kv.second] = kv.first;
+		return names;
 	}
 
 	// 给以后 ImGui 运行时建场景用：先建空场景，再往里面塞模型

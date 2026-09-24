@@ -37,6 +37,9 @@ public:
 
 	ColorBuffer& GetFramebuffer() { return renderer.GetFramebuffer(); }
 
+	// 暴露 shader，给 ImGui 面板改渲染开关用
+	PBRShader& GetShader() { return renderer.GetShader(); }
+
 private:
 	EasyRenderer renderer;
 };

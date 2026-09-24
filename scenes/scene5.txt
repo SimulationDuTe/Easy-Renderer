@@ -1,0 +1,3 @@
+# 场景 5：雕像（大理石材质，按参考项目摆放 rot -90 90 0）
+# 注意：该模型有 42 万三角形，属于高模压力测试场景；scale 调小以放进默认相机视野
+mesh=scenes/statue/meshes/statue_mesh.obj;albedo=scenes/statue/materials/marble/marble_albedo.png;normal=scenes/statue/materials/marble/marble_normal.png;rough=scenes/statue/materials/marble/marble_rough.png;metal=scenes/statue/materials/marble/marble_metal.png;ao=scenes/statue/materials/marble/marble_ao.png;x=0;y=-0.5;rotx=-90;roty=90;scale=0.12;speed=0.01

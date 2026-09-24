@@ -57,18 +57,25 @@ public:
 
 		if (lights.empty())
 		{
-			BaseLight keylight;
+			// 默认两盏方向光都从相机一侧（-z）照向场景，保证正面可见
 			BaseLight keyLight;
-			keyLight.position = Vec3(1.0f,1.0f, 1.0f);
+			keyLight.position = Vec3(0.6f, 0.4f, -1.0f);
 			keyLight.color = Vec3(1, 1, 1);
 			keyLight.type = 'o';
 			lights.push_back(keyLight);
 
 			BaseLight fillLight;
-			fillLight.position = Vec3(0.6f, -0.3f, 1.0f);
+			fillLight.position = Vec3(-0.6f, -0.3f, -1.0f);
 			fillLight.color = Vec3(0.8f, 0.3f, 0.3f);
 			fillLight.type = 'c';
 			lights.push_back(fillLight);
+
+			// 点光源：有明确位置，距离越远越暗
+			BaseLight pointLight;
+			pointLight.position = Vec3(0.0f, 1.5f, -2.0f);
+			pointLight.color = Vec3(1.0f, 0.9f, 0.7f);
+			pointLight.type = 'p';
+			lights.push_back(pointLight);
 		}
 		return true;
 	}
@@ -79,6 +86,7 @@ private:
 	{
 		Model m;
 		Vec3 pos(0, 0, 0);
+		Vec3 rot(0, 0, 0);          // 旋转（弧度）
 		float scale = 1.0f;
 		float speed = 0.01f;
 		std::string mesh, albedo, normal, rough, metal, ao;
@@ -103,6 +111,10 @@ private:
 			else if (key == "z")      pos.z = std::stof(val);
 			else if (key == "scale")  scale = std::stof(val);
 			else if (key == "speed")  speed = std::stof(val);
+			// rotx/roty/rotz：配置里写角度（和参考项目一致），这里转成弧度
+			else if (key == "rotx")   rot.x = std::stof(val) * PI / 180.0f;
+			else if (key == "roty")   rot.y = std::stof(val) * PI / 180.0f;
+			else if (key == "rotz")   rot.z = std::stof(val) * PI / 180.0f;
 		}
 
 		if (mesh.empty())
@@ -112,6 +124,7 @@ private:
 		}
 
 		m.transform.Translation = pos;
+		m.transform.rotation = rot;
 		m.transform.Scaling = Vec3(scale, scale, scale);
 		m.angularSpeed = speed;
 

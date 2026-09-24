@@ -272,7 +272,14 @@ struct PBRShader : Shader
 	float ambientStrength = 0.02f;
 	float mipLevel = 0.0f;   // 当前三角形的 mip LOD，由 EasyRenderer 在阶段 2 画之前设置
 
-	Vec3 varyingUV[3],varyingLightDir[3][MAX_LIGHTS], varyingViewDir[3];
+	// ImGui 面板控制的渲染开关
+	bool enableNormalMap = true;
+	bool enableAO = true;
+	bool enableGamma = true;
+	bool enableMipmap = true;
+
+	Vec3 varyingUV[3], varyingLightDir[3][MAX_LIGHTS], varyingViewDir[3];
+	float varyingAtten[3][MAX_LIGHTS];   // 点光源的距离衰减（方向光恒为 1）
 
 	Vec3 Vertex(const Vec3& pos, const Vec3& normal, const Vec3& uv, const Vec3& tangent, int index) override
 	{
@@ -289,8 +296,23 @@ struct PBRShader : Shader
 		// 把世界方向转到切线空间：切空间坐标 = 世界向量分别点乘 T/B/N
 		for (int l = 0; l < numLights && l < MAX_LIGHTS; ++l)
 		{
-			Vec3 L = lights[l].Direction();   // 世界空间光方向
-			varyingLightDir[index][l] = Vec3(T.dot(L), B.dot(L), N.dot(L)); //把世界方向转到切线空间
+			if (lights[l].type == 'p')
+			{
+				// 点光源：方向 = 片元指向光源，带距离衰减
+				Vec3 toLight = lights[l].position - pos;
+				float dist2 = toLight.dot(toLight);
+				float atten = 1.0f / (1.0f + 0.09f * dist2);
+				Vec3 L = toLight.normalized();
+				varyingLightDir[index][l] = Vec3(T.dot(L), B.dot(L), N.dot(L));
+				varyingAtten[index][l] = atten;
+			}
+			else
+			{
+				// 方向光：position 就是方向，无衰减
+				Vec3 L = lights[l].Direction();
+				varyingLightDir[index][l] = Vec3(T.dot(L), B.dot(L), N.dot(L));
+				varyingAtten[index][l] = 1.0f;
+			}
 		}
 		varyingViewDir[index] = Vec3(T.dot(V), B.dot(V), N.dot(V));
 		varyingUV[index] = uv;
@@ -367,23 +389,24 @@ struct PBRShader : Shader
 		// V-线性插值后长度会变短，必须重新归一化
 		Vec3 V = (varyingViewDir[0] * (1 - u - v) + varyingViewDir[1] * u + varyingViewDir[2] * v).normalized();
 
-		// 采样（albedo 用三线性 mip；其余先保持双线性）
-		// albedo：颜色贴图 → sRGB 解码 → 0~1 线性
-		// 贴图是 sRGB 编码的，必须解码到线性空间才能参与光照
-		// 默认白色 = 最中性，不改变光照颜色；-> 因为 albedoT 是指针
-		Vec3 albedoSrgb = albedoT ? albedoT->sampleMip(uv.x, uv.y, mipLevel) : Vec3(255, 255, 255);
+		// albedo：颜色贴图 → sRGB 解码 → 0~1 线性。
+		// 开启 mipmap 用三线性 sampleMip，关闭则退回 mip0 双线性 sample。
+		Vec3 albedoSrgb;
+		if (albedoT)
+			albedoSrgb = enableMipmap ? albedoT->sampleMip(uv.x, uv.y, mipLevel) : albedoT->sample(uv.x, uv.y);
+		else
+			albedoSrgb = Vec3(255, 255, 255);
 		Vec3 albedo = Vec3(SrgbToLinear(albedoSrgb.x), SrgbToLinear(albedoSrgb.y), SrgbToLinear(albedoSrgb.z)) / 255.0f;
 
-		// 法线贴图：方向，不解码
-		// 默认 (128,128,255) 解码后 = (0,0,1)，即"朝外"，是没法线贴图时的正确默认
-		Vec3 nrm = normalT ? normalT->sample(uv.x, uv.y) : Vec3(128, 128, 255);
+		// 法线贴图：方向，不解码。关闭开关时用 (128,128,255) = 切线空间 (0,0,1)
+		Vec3 nrm = (enableNormalMap && normalT) ? normalT->sample(uv.x, uv.y) : Vec3(128, 128, 255);
 		// [0,255] → [-1,1]：除以 127.5（255 的一半）再减 1；归一化防 8bit 量化误差
 		Vec3 N = Vec3(nrm.x / 127.5f - 1.0f, nrm.y / 127.5f - 1.0f, nrm.z / 127.5f - 1.0f).normalized();
 
 		// 粗糙度/金属度/AO：单通道数据，只取 r 分量；默认值分别是"中等粗糙"、"非金属"、"无遮挡"
 		float roughness = roughT ? roughT->sample(uv.x, uv.y).x / 255.0f : 0.5f;
 		float metallic = metalT ? metalT->sample(uv.x, uv.y).x / 255.0f : 0.0f;
-		float ao = aoT ? aoT->sample(uv.x, uv.y).x / 255.0f : 1.0f;
+		float ao = (enableAO && aoT) ? aoT->sample(uv.x, uv.y).x / 255.0f : 1.0f;
 		roughness = std::max(roughness, 0.05f);   // 防止除零和纯黑：α=0 时 GGX 会炸
 
 		// NdotV：法线·视线，只算一次（所有光源共用）
@@ -397,16 +420,18 @@ struct PBRShader : Shader
 		// 实际生效的光源数（防止越界 MAX_LIGHTS）
 		const int n = std::min(numLights, MAX_LIGHTS);
 
-		// 1) 插值每个光源的切线空间方向
-		// 每个光源的 L 只依赖三个顶点的 varyingLightDir，和别的光源无关
-		// ——这是后面能 SIMD 的前提：先把 L 全部算好，SIMD 循环里只读不写 L
+		// 1) 插值每个光源的切线空间方向和衰减
 		Vec3 L[MAX_LIGHTS];
+		float Atten[MAX_LIGHTS];
 		for (int l = 0; l < n; ++l)
 		{
 			// L-线性插值，再归一化（插值后长度会变短）
 			L[l] = (varyingLightDir[0][l] * (1 - u - v)
 				+ varyingLightDir[1][l] * u
 				+ varyingLightDir[2][l] * v).normalized();
+			Atten[l] = varyingAtten[0][l] * (1 - u - v)
+			         + varyingAtten[1][l] * u
+			         + varyingAtten[2][l] * v;
 		}
 
 		// 2) SIMD 循环：迭代互不依赖，结果写数组
@@ -450,7 +475,7 @@ struct PBRShader : Shader
 				// BRDF × NdotL × 光源颜色：diffuse 是 kD*albedo/π（/π 保证半球积分守恒），
 				// 加 specular 后乘余弦定律 NdotL，再乘光色
 				//(diffuse+specular) 是 BRDF；×NdotL 是余弦定律（斜射变暗）；×lightColor 是光源颜色
-				radiance[l] = (kD[l] * albedo / PI + specular[l]) * NdotL[l] * lights[l].color;
+				radiance[l] = (kD[l] * albedo / PI + specular[l]) * NdotL[l] * lights[l].color * Atten[l];
 		}
 
 		// 3) 求和单独做：累加不放进 SIMD 循环
@@ -463,11 +488,12 @@ struct PBRShader : Shader
 		// 环境光 + AO：AO 只衰减环境光，不影响直接光
 		Vec3 color = Lo + albedo * ambientStrength * ao;
 
-		// 0~1 线性 → 0~255 sRGB
-		// 光照全程在线性空间，最后编回 sRGB 才能正确显示（否则偏暗）
-		return Vec3(LinearToSrgb(color.x * 255.0f),
-			LinearToSrgb(color.y * 255.0f),
-			LinearToSrgb(color.z * 255.0f));
+		// 输出：开启 Gamma 时线性 → sRGB；关闭则直接线性×255（画面会变亮，用于对比）
+		if (enableGamma)
+			return Vec3(LinearToSrgb(color.x * 255.0f),
+				LinearToSrgb(color.y * 255.0f),
+				LinearToSrgb(color.z * 255.0f));
+		return Vec3(color.x * 255.0f, color.y * 255.0f, color.z * 255.0f);
 	}
 
 

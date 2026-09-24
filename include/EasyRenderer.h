@@ -65,6 +65,7 @@ public:
 		float invW[3];     // 透视校正用
 		Vec3 uv[3];        // varying
 		Vec3 lightDir[3][PBRShader::MAX_LIGHTS];   // varying：每个顶点 × 每个光源
+		float atten[3][PBRShader::MAX_LIGHTS];     // 点光源距离衰减
 		Vec3 viewDir[3];   // varying
 
 		int numLights = 0;
@@ -199,7 +200,10 @@ public:
 
 					for (int l = 0; l < local.numLights && l < PBRShader::MAX_LIGHTS; ++l)
 						for (int i = 0; i < 3; ++i)
+						{
 							out.lightDir[i][l] = local.varyingLightDir[i][l];
+							out.atten[i][l] = local.varyingAtten[i][l];
+						}
 
 					out.viewDir[i] = local.varyingViewDir[i];
 				}
@@ -238,7 +242,10 @@ public:
 					local.numLights = out.numLights;
 					for (int l = 0; l < out.numLights && l < PBRShader::MAX_LIGHTS; ++l)
 						for (int i = 0; i < 3; ++i)
+						{
 							local.varyingLightDir[i][l] = out.lightDir[i][l];
+							local.varyingAtten[i][l] = out.atten[i][l];
+						}
 					local.varyingViewDir[i] = out.viewDir[i];
 				}
 
@@ -252,6 +259,9 @@ public:
 	
 
 	ColorBuffer& GetFramebuffer() { return *frameBuffer; }
+
+	// 暴露 shader，给 ImGui 面板改渲染开关用
+	PBRShader& GetShader() { return shader; }
 
 
 

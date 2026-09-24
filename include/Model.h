@@ -88,14 +88,14 @@ struct Model
 
 
 	// 由 transform 重算世界矩阵。
-	// 注意：A*B 表示"先 B 后 A"，所以写在最右边的最先应用：
-	// 先缩放 → 再绕 Z → X → Y 旋转 → 最后平移。
+	// 注意：A*B 表示"先 B 后 A"，所以写在最右边的最先应用。
+	// ZYX 欧拉角 = Rz * Ry * Rx：先绕 X，再绕 Y，最后绕 Z（对齐参考项目约定）。
 	void UpdateModelMatrix()
 	{
 		modelMatrix = Matrix4::Translation(transform.Translation.x, transform.Translation.y, transform.Translation.z)
+			* Matrix4::RotationZ(transform.rotation.z)
 			* Matrix4::RotationY(transform.rotation.y)
 			* Matrix4::RotationX(transform.rotation.x)
-			* Matrix4::RotationZ(transform.rotation.z)
 			* Matrix4::Scale(transform.Scaling.x, transform.Scaling.y, transform.Scaling.z);
 	}
 };

@@ -40,9 +40,10 @@ public:
         distance = std::max(0.5f, std::min(50.0f, distance));
     }
 
-    // 调整 FOV（视场角）
-    void AddFov(float delta) { fov = std::max(10.0f, std::min(120.0f, fov + delta)); }
-    float GetFov() const { return fov; }
+	// 调整 FOV（视场角）
+	void AddFov(float delta) { fov = std::max(10.0f, std::min(120.0f, fov + delta)); }
+	void SetFov(float f) { fov = std::max(10.0f, std::min(120.0f, f)); }   // ImGui 滑条直接设值
+	float GetFov() const { return fov; }
 
     // 自由模式移动：前/右/上（单位向量方向）
     void Move(float forwardAmount, float rightAmount, float upAmount)

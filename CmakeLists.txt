@@ -23,39 +23,59 @@ add_executable(EasyRenderer ${RENDERER_SOURCES})
 #----链接静态SDL3
 target_link_libraries(EasyRenderer PRIVATE SDL3::SDL3)
 
-#----OpenMP 多线程
-#find_package(OpenMP REQUIRED)
-#target_link_libraries(EasyRenderer PRIVATE OpenMP::OpenMP_CXX)
+#----ImGui
+set(IMGUI_DIR ${CMAKE_SOURCE_DIR}/vendored/imgui)
 
-# MSVC下手动开启OpenMP，绕开FindOpenMP探测失败问题
+target_sources(EasyRenderer PRIVATE
+    ${IMGUI_DIR}/imgui.cpp
+    ${IMGUI_DIR}/imgui_draw.cpp
+    ${IMGUI_DIR}/imgui_tables.cpp
+    ${IMGUI_DIR}/imgui_widgets.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_sdlrenderer3.cpp
+)
+
+target_include_directories(EasyRenderer PRIVATE
+    ${IMGUI_DIR}
+    ${IMGUI_DIR}/backends
+)
+
+#----Windows 资源：exe 图标
+if(WIN32)
+    target_sources(EasyRenderer PRIVATE ${CMAKE_SOURCE_DIR}/resources/app.rc)
+endif()
+
+#----OpenMP 多线程 + SIMD
 if(MSVC)
-    target_compile_options(EasyRenderer PRIVATE /openmp /openmp:experimental)
+    # /openmp:experimental 支持 #pragma omp simd，包含 /openmp 的功能
+    target_compile_options(EasyRenderer PRIVATE /openmp:experimental)
 else()
-    # GCC/Clang
     target_compile_options(EasyRenderer PRIVATE -fopenmp)
     target_link_libraries(EasyRenderer PRIVATE -fopenmp)
 endif()
 
-
-#---头文件
+#----头文件
 target_include_directories(EasyRenderer PRIVATE
 	include
 	vendored/stb_image
 )
 
-# 源文件里含中文注释，用 UTF-8 保存；MSVC 默认按本地代码页(936)解析会报错，显式指定 /utf-8
+# 源文件含中文注释，用 UTF-8 保存
 if(MSVC)
     target_compile_options(EasyRenderer PRIVATE /utf-8)
 endif()
 
-#---单exe
+#---单 exe
 if(MINGW)
     target_link_options(EasyRenderer PRIVATE -static-libgcc -static-libstdc++)
 endif()
 
-# 每次构建后，把 assets/ 整个拷到 exe 所在目录
+# 每次构建后，把 scenes/ 和 resources/ 拷到 exe 所在目录
 add_custom_command(TARGET EasyRenderer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${CMAKE_SOURCE_DIR}/scenes
         $<TARGET_FILE_DIR:EasyRenderer>/scenes
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/resources
+        $<TARGET_FILE_DIR:EasyRenderer>/resources
 )

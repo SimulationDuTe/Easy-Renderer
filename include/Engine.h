@@ -121,7 +121,7 @@ public:
 
             // ================= 2. 场景窗口 =================
             ImGui::SetNextWindowPos(ImVec2(panelX, 76), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(300, 90), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(300, 140), ImGuiCond_Always);
             if (ImGui::Begin("Scene", nullptr, ImGuiWindowFlags_NoCollapse))
             {
                 std::vector<std::string> sceneNames = sceneManager.GetSceneNames();
@@ -139,6 +139,24 @@ public:
                         if (selected) ImGui::SetItemDefaultFocus();
                     }
                     ImGui::EndCombo();
+                }
+
+                // 犹他茶壶材质切换：对当前场景所有模型生效（在场景 4 使用）
+                static const char* const materialNames[] = { "marble", "metal1", "granite", "gold", "azulejos", "lapis" };
+                static const char* const materialFolders[] = {
+                    "scenes/teapotMultiMaterial/materials/marble/marble",
+                    "scenes/teapotMultiMaterial/materials/metal1/metal1",
+                    "scenes/teapotMultiMaterial/materials/granite/granite",
+                    "scenes/teapotMultiMaterial/materials/gold/gold",
+                    "scenes/teapotMultiMaterial/materials/azulejos/azulejos",
+                    "scenes/teapotMultiMaterial/materials/lapis/lapis",
+                };
+                static int materialIndex = 0;
+                if (ImGui::Combo("Teapot Material", &materialIndex, materialNames, 6))
+                {
+                    if (scene)
+                        for (auto& m : scene->models)
+                            m.LoadMaterial(materialFolders[materialIndex]);
                 }
             }
             ImGui::End();

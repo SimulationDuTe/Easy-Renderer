@@ -1,0 +1,103 @@
+@startuml fig_ds
+' EasyRenderer 数据结构关系图：索引引用链
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+hide circle
+hide empty members
+
+class Scene {
+  + models : vector<Model>
+  + camera : Camera
+  + lights : vector<BaseLight>
+  + Load(path : string) : bool
+  + UpDate() : void
+}
+
+class Model {
+  + mesh : Mesh
+  + tex : unique_ptr<texture>
+  + normalTex : texture*
+  + roughTex : texture*
+  + metalTex : texture*
+  + box : AABox
+  + transform : TransformParameters
+  + Load(path : string) : bool
+  + UpdateModelMatrix() : void
+}
+
+class Mesh {
+  + vertices : vector<Vec3>
+  + Textures : vector<Vec3>
+  + Normals : vector<Vec3>
+  + Faces : vector<Face>
+  + tangents : vector<Vec3>
+  + bitangents : vector<Vec3>
+  + tangentW : vector<float>
+  + BuildTangentSpace() : void
+}
+
+class Face <<struct>> {
+  + v : int[3]
+  + vt : int[3]
+  + vn : int[3]
+}
+
+class texture {
+  - width : int
+  - height : int
+  - mips : vector<MipLevel>
+  + Load(path : string) : bool
+  + sample(u, v) : Vec3
+  + sampleMip(u, v, lod) : Vec3
+}
+
+class FaceOutput <<struct>> {
+  + visible : bool
+  + clip : Vec3[3]
+  + invW : float[3]
+  + uv : Vec3[3]
+  + lightDir : Vec3[3][4]
+  + atten : float[3][4]
+  + viewDir : Vec3[3]
+  + mipLevel : float
+}
+
+class AABox <<struct>> {
+  + Min : Vec3
+  + Max : Vec3
+}
+
+class EasyRenderer {
+  - frameBuffer : Buffer*
+  - zBuffer : Buffer*
+  - shader : PBRShader
+  + DrawModel(m : Model&, w, h, fmt) : void
+}
+
+' ---------------- 关系 ----------------
+Scene *-- "1..*" Model
+Model *-- "1" Mesh
+Model *-- "0..5" texture
+Model *-- "1" AABox
+Mesh *-- "0..*" Face
+Face ..> Mesh : 索引引用 v / vt / vn
+EasyRenderer ..> FaceOutput : 阶段 1 逐三角形生成
+
+note top right of Face
+  Face 用 -1 表示该角缺少 UV 或法线，
+  解析时以 0 号元素顶替；
+  v / vt / vn 三个数组长度恒等于 3。
+end note
+
+note right of FaceOutput
+  FaceOutput 每个三角形 408 字节：
+  8 项成员按 3 个角展开，
+  lightDir / atten 为 3×4 数组。
+end note
+
+note bottom
+  阶段 1（顶点变换）逐三角形写入 FaceOutput，
+  阶段 2（分带光栅化 / 着色）只读，数组长度 = 三角形数量。
+end note
+
+@enduml

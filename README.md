@@ -61,11 +61,31 @@ mesh=...;albedo=...;normal=...;rough=...;metal=...;ao=...;x=..;y=..;z=..;rotx=..
 
 ## 截图
 
-截图放在 `docs/screenshots/`，包括各场景、法线贴图/AO/Gamma/Mipmap 开关对比、FPS 面板、FOV 对比和自由相机视角。
+截图放在 `docs/screenshots/`。
 
 主界面：
 
 ![主界面](docs/screenshots/02_main_fullscreen .png)
+
+场景：
+
+| 场景 1 | 场景 2 | 场景 3 |
+| --- | --- | --- |
+| ![scene1](docs/screenshots/03_scene1.png) | ![scene2](docs/screenshots/04_scene2_cerberus.png) | ![scene3](docs/screenshots/05_scene3_chest.png) |
+
+| 场景 4 多茶壶 | 场景 5 雕像 |
+| --- | --- |
+| ![scene4](docs/screenshots/20_five teapot.png) | ![scene5](docs/screenshots/07_scene5_statue.png) |
+
+犹他茶壶多材质（场景 4，可在面板里切换材质）：
+
+| marble | metal | granite |
+| --- | --- | --- |
+| ![marble](docs/screenshots/21_marble.png) | ![metal](docs/screenshots/22_metal .png) | ![granite](docs/screenshots/23_granite.png) |
+
+| gold | azulejos | lapis |
+| --- | --- | --- |
+| ![gold](docs/screenshots/24_gold.png) | ![azulejos](docs/screenshots/25_azulejos.png) | ![lapis](docs/screenshots/26_lapis.png) |
 
 法线贴图对比：
 
@@ -79,7 +99,7 @@ Gamma 对比：
 | --- | --- |
 | ![gamma on](docs/screenshots/12_gamma_on.png) | ![gamma off](docs/screenshots/13_gamma_off.png) |
 
-更多截图见 `docs/screenshots/`。
+AO、Mipmap、FOV、自由相机和 FPS 面板的截图也在 `docs/screenshots/` 里。
 
 ## 目录结构
 

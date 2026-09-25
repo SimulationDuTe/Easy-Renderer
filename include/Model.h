@@ -86,6 +86,28 @@ struct Model
 		return true;
 	}
 
+	// 只重新加载材质贴图，网格和切线不变。
+	// materialFolder 是不带后缀的路径前缀，例如 "scenes/teapotMultiMaterial/materials/gold"。
+	bool LoadMaterial(const std::string& materialFolder)
+	{
+		tex = std::make_unique<texture>();
+		if (!tex->Load(materialFolder + "_albedo.png")) return false;
+
+		normalTex = std::make_unique<texture>();
+		if (!normalTex->Load(materialFolder + "_normal.png")) return false;
+
+		roughTex = std::make_unique<texture>();
+		if (!roughTex->Load(materialFolder + "_rough.png")) return false;
+
+		metalTex = std::make_unique<texture>();
+		if (!metalTex->Load(materialFolder + "_metal.png")) return false;
+
+		aoTex = std::make_unique<texture>();
+		if (!aoTex->Load(materialFolder + "_ao.png")) return false;
+
+		return true;
+	}
+
 
 	// 由 transform 重算世界矩阵。
 	// 注意：A*B 表示"先 B 后 A"，所以写在最右边的最先应用。

@@ -1,0 +1,27 @@
+@startuml
+title 图3-1 渲染管线流程图
+start
+:顶点数据（Mesh，来自 .obj）;
+note right: Mesh.h
+:顶点变换（Model→世界→视图→投影）;
+note right: Shader::Vertex
+:透视除法（÷w，得 NDC）;
+note right: Vec3::PerspectiveDivision
+:视口变换（NDC→屏幕像素）;
+note right: EasyRenderer.h
+:背面剔除（N·V ≤ 0 丢弃）;
+:视锥剔除（AABB 对 6 个平面）;
+note right: Frustum.h
+:三角形装配（每 3 个顶点一个 Face）;
+:光栅化（包围盒 + 边函数 + 重心坐标）;
+note right: Rasterizer::DrawTriangleBand
+:深度测试（反向 Z，z > 深度缓冲）;
+:透视校正插值（(A/w) 与 (1/w)）;
+:片段着色（PBR：D·G·F + Lambert）;
+note right: PBRShader::Fragment
+:帧缓冲写入（ColorBuffer）;
+note right: Buffer.h
+:呈现（SDL_RenderTexture）;
+note right: DisplayManager::Present
+stop
+@enduml

@@ -1,0 +1,26 @@
+@startuml
+title 图4-4 纹理系统
+start
+fork
+  :PNG 文件;
+  :stb_image 解码为 RGBA;
+  :垂直翻转（v=0 在底部）;
+  :生成 mip0 并按 32×32 tile 重排;
+  while (长宽已到 1×1？) is ([否])
+    :2×2 盒式滤波降采样;
+  endwhile
+  ' while 出口为 [是]（长宽已到 1×1），得到完整 mip 链
+  :得到完整 mip 链;
+fork again
+  :UV 坐标;
+  :wrap：u = u − floor(u);
+  :乘以本级尺寸得纹素坐标;
+  :取四个邻近纹素;
+  :双线性插值;
+  :按 LOD 取相邻两级;
+  note right: mipLevel = 0.5 · log2(texelArea / screenArea)，由几何处理阶段逐三角形算好
+  :按小数部分混合（三线性）;
+  :返回颜色;
+end fork
+stop
+@enduml

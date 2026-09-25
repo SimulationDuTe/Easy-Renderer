@@ -35,3 +35,8 @@ AGENTS.md
 
 # 工具
 .reasonix/
+
+# 论文基准测试的构建产物（由 thesis/benchmark/build.bat 生成）
+thesis/benchmark/.nosimd/
+thesis/benchmark/obj_simd/
+thesis/benchmark/obj_nosimd/

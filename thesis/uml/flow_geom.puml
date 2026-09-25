@@ -1,0 +1,20 @@
+@startuml
+title 图4-2 几何处理
+start
+:读取场景配置 txt;
+:Scene::Load 逐行解析 key=value;
+:Model::Load;
+:OBJLoader::loadOBJ 解析 v / vt / vn / f;
+if (顶点法线数量与顶点数一致？) then ([是])
+  :直接用 OBJ 法线;
+else ([否])
+  :面法线累加平均兜底;
+endif
+:Mesh 构建三个属性数组与面列表;
+:BuildTangentSpace 计算切线 T、副切线 B、手性 ±1;
+:Gram-Schmidt 正交化并归一化;
+:BuildAABB 计算局部包围盒;
+:UpdateModelMatrix 合成 T·Rz·Ry·Rx·S;
+:MVP 变换写入 FaceOutput;
+stop
+@enduml

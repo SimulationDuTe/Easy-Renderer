@@ -1,0 +1,31 @@
+@startuml
+title 图4-6 剔除
+' 两条通路各自独立：左侧模型级（每帧一次），右侧三角形级（逐三角形一次），中间用竖向虚线分开
+partition "模型级剔除（每帧一次）" {
+  start
+  :取模型 AABB;
+  :MVP = viewProj · modelMatrix;
+  :Frustum::build 提取 6 个平面;
+  while (还有下一个平面？) is ([是])
+    :取沿法线最远的角点 p;
+    if (n·p + d < 0？) then ([是])
+      :模型被剔除，不入渲染队列;
+      detach
+    else ([否])
+    endif
+  endwhile
+  :六面全部通过 → 加入可见队列;
+  stop
+}
+partition "三角形级剔除（逐三角形一次）" {
+  start
+  :面法线 N = (P1−P0) × (P2−P0);
+  :视线 V = 相机位置 − P0;
+  if (N·V ≤ 0？) then ([是])
+    :背面剔除;
+  else ([否])
+    :进入顶点着色;
+  endif
+  stop
+}
+@enduml

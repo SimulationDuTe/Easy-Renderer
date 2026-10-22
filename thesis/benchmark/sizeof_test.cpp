@@ -36,7 +36,8 @@ int main()
 		printf("  %d 盏灯：每面合计 %3zu 字节\n", lights, perFace);
 	}
 
-	const int s4Tris = 84059, s5Tris = 421965;
+	// 三角形数与 scenes/sceneN.txt 实际加载的一致（由 OBJ 的 f 行统计）
+	const int s4Tris = 47190, s5Tris = 421965;
 	printf("\n场景 4（%d 个三角形），3 盏灯（默认配置）：中间数组 = %.1f MB\n",
 		s4Tris, s4Tris * (double)(sz + 3 * FLOATS_PER_FACE_LIGHT * sizeof(float)) / 1048576.0);
 	printf("场景 5（%d 个三角形），3 盏灯（默认配置）：中间数组 = %.1f MB\n",

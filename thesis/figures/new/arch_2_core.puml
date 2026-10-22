@@ -1,0 +1,44 @@
+@startuml fig_architecture_2
+' EasyRenderer 系统分层架构图（二）：渲染核心层
+' 由原单张 architecture.puml 拆出
+'
+' Smetana 是 PlantUML 自带的布局引擎，不需要 Graphviz。
+' 环境里有 Graphviz 时把下面这行删掉即可换成 Graphviz 布局。
+!pragma layout smetana
+
+skinparam shadowing false
+skinparam packageStyle rectangle
+
+title 图2-1(b) 渲染核心层
+
+package "渲染核心层" {
+  class EasyRenderer {
+    - frameBuffer : Buffer*
+    - zBuffer : Buffer*
+    - shader : PBRShader
+    + BeginFrame(cam : Camera&, lights, w, h) : void
+    + DrawModel(m : Model&, w, h, fmt) : void
+  }
+  class Rasterizer <<utility>> {
+    + {static} Edge(A : Vec3, B : Vec3, P : Vec3) : float
+    + {static} DrawTriangleBand(...) : void
+  }
+  interface Shader {
+    + {abstract} Vertex(...) : Vec3
+    + {abstract} Fragment(u, v) : Vec3
+  }
+  class texture {
+    + Load(path : string) : bool
+    + sampleMip(u, v, lod) : Vec3
+  }
+  class Camera {
+    + Orbit(dYaw, dPitch) : void
+    + GetViewMatrix() : Matrix4
+  }
+}
+
+EasyRenderer ..> Shader
+EasyRenderer ..> Rasterizer
+EasyRenderer ..> Camera
+
+@enduml

@@ -1,0 +1,52 @@
+@startuml fig_class_2
+' EasyRenderer 系统核心类图（二）：渲染核心
+' 由原 class.puml 拆出
+!pragma layout smetana
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+hide circle
+hide empty members
+
+title 图4-8(b) 渲染核心
+
+package "渲染核心" {
+  class EasyRenderer {
+    - frameBuffer : unique_ptr<ColorBuffer>
+    - zBuffer : unique_ptr<DepthBuffer>
+    - shader : PBRShader
+    - camera : Camera
+    + StartUp(w : int, h : int) : bool
+    + BeginFrame(cam : Camera&, lights, w, h) : void
+    + IsVisible(m : Model&) : bool
+    + DrawModel(m : Model&, w, h, fmt) : void
+  }
+  class Rasterizer <<utility>> {
+    + {static} Edge(A : Vec3, B : Vec3, P : Vec3) : float
+    + {static} DrawTriangleBand(fb, zb, fmt, v, invW, shader, yStart, yEnd) : void
+  }
+  class FaceOutput <<struct>> {
+    + visible : bool
+    + clip : Vec3[3]
+    + invW : float[3]
+    + uv : Vec3[3]
+    + lightDir : Vec3[3][4]
+    + atten : float[3][4]
+    + viewDir : Vec3[3]
+    + mipLevel : float
+  }
+  class "Buffer<T>" <<template>> {
+    - mWidth : int
+    - mHeight : int
+    - mData : vector<T>
+    + operator()(x, y) : T&
+    + clear(v : T) : void
+  }
+}
+
+EasyRenderer *-- "1..2" "Buffer<T>" : frameBuffer / zBuffer
+EasyRenderer *-- "0..*" FaceOutput : 每帧重建
+EasyRenderer ..> Rasterizer : «use»
+
+@enduml

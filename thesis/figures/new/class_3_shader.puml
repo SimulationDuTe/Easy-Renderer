@@ -1,0 +1,64 @@
+@startuml fig_class_3
+' EasyRenderer 系统核心类图（三）：着色器体系
+' 由原 class.puml 拆出
+!pragma layout smetana
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+hide circle
+hide empty members
+
+title 图4-8(c) 着色器体系
+
+package "着色器体系" {
+  interface Shader {
+    + {abstract} Vertex(pos, normal, uv, tangent, index) : Vec3
+    + {abstract} Fragment(u : float, v : float) : Vec3
+  }
+  class PBRShader {
+    - viewProj : Matrix4
+    - albedoT : texture*
+    - normalT : texture*
+    - roughT : texture*
+    - metalT : texture*
+    - aoT : texture*
+    - lights : const BaseLight*
+    - numLights : int
+    - cameraPos : Vec3
+    - mipLevel : float
+    - enableNormalMap : bool
+    - enableAO : bool
+    - enableGamma : bool
+    - enableMipmap : bool
+    + {static} DistributionGGX(NdotH, roughness) : float
+    + {static} GeometrySmith(NdotV, NdotL, roughness) : float
+    + {static} FresnelSchlick(cosTheta, F0) : Vec3
+    + Vertex(pos, normal, uv, tangent, index) : Vec3
+    + Fragment(u : float, v : float) : Vec3
+  }
+  class FlatShader {
+    - color : Vec3
+  }
+  class GouraudShader {
+    - lightDir : Vec3
+  }
+  class PhongShader {
+    - camPos : Vec3
+  }
+  class TextureShader {
+    - albedoT : texture*
+  }
+  class NormalMapShader {
+    - normalT : texture*
+  }
+}
+
+Shader <|-- PBRShader
+Shader <|-- FlatShader
+Shader <|-- GouraudShader
+Shader <|-- PhongShader
+Shader <|-- TextureShader
+Shader <|-- NormalMapShader
+
+@enduml

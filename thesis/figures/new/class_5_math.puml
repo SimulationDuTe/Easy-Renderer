@@ -1,0 +1,64 @@
+@startuml fig_class_5
+' EasyRenderer 系统核心类图（五）：数学与资源支撑
+' 由原 class.puml 拆出
+!pragma layout smetana
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+hide circle
+hide empty members
+
+title 图4-8(e) 数学与资源支撑
+
+package "数学与资源支撑" {
+  class Vec3 {
+    + x : float
+    + y : float
+    + z : float
+    + w : float
+    + dot(o : Vec3) : float
+    + cross(o : Vec3) : Vec3
+    + normalized() : Vec3
+    + PerspectiveDivision() : void
+  }
+  class Matrix4 {
+    + matrix : float[4][4]
+    + {static} perspective(fov, aspect, n, f) : Matrix4
+    + {static} LookAt(eye, target, up) : Matrix4
+    + TransFormDir(v : Vec3) : Vec3
+  }
+  class texture {
+    - width : int
+    - height : int
+    - mips : vector<MipLevel>
+    + Load(path : string) : bool
+    + sample(u, v) : Vec3
+    + sampleMip(u, v, lod) : Vec3
+  }
+  class Frustum {
+    + planes : Plane[6]
+    + build(m : Matrix4&) : void
+    + cull(b : AABox&) : bool
+  }
+  class AABox <<struct>> {
+    + Min : Vec3
+    + Max : Vec3
+  }
+  class Plane <<struct>> {
+    + normal : Vec3
+    + d : float
+  }
+  class ColorBuffer <<typedef>> {
+    .. typedef Buffer<uint32_t> ..
+  }
+  class DepthBuffer <<typedef>> {
+    .. typedef Buffer<float> ..
+  }
+}
+
+Frustum *-- "6" Plane
+ColorBuffer ..|> "Buffer<T>"
+DepthBuffer ..|> "Buffer<T>"
+
+@enduml

@@ -9,7 +9,7 @@
 - 透视校正插值（1/w）
 - 着色器：Flat、Gouraud、Phong、纹理、法线贴图、PBR
 - PBR：Cook-Torrance 镜面 + Lambert 漫反射，金属度/粗糙度工作流
-- 多光源：方向光，支持固定、环绕、变色三种动画类型
+- 多光源：方向光（固定 / 环绕 / 变色）与点光源，最多 4 盏参与着色
 - 纹理：双线性采样、wrap 环绕、32x32 tiling、mipmap 三线性采样
 - 颜色：sRGB/线性转换，Gamma 校正（查表）、ACES 色调映射、曝光
 - 环境光：程序化天光（天顶/地平线/地面渐变 + 太阳），同时用于漫反射、镜面反射和背景天空
@@ -201,7 +201,7 @@ cmake --build build-tools -j
 - 场景 1：firehydrant + diablo
 - 场景 2：cerberus
 - 场景 3：chest
-- 场景 4：多模型同屏（teapot x2、cerberus、firehydrant、chest）
+- 场景 4：五只茶壶五种材质（marble / metal1 / granite / gold / azulejos，面板可切换）
 - 场景 5：statue 高模（约 42 万三角形，压力测试）
 
 场景由 `scenes/sceneN.txt` 描述，一行一个对象，分号分隔 `key=value`。以 `#` 开头是注释。

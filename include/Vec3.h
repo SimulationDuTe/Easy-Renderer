@@ -1,4 +1,6 @@
-﻿#pragma once
+#pragma once
+
+#include <cmath>
 
 struct Vec3
 {

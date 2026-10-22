@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <cmath>
 
@@ -210,5 +210,47 @@ struct Matrix4
 			matrix[0][0] * v.x + matrix[0][1] * v.y + matrix[0][2] * v.z + matrix[0][3],
 			matrix[1][0] * v.x + matrix[1][1] * v.y + matrix[1][2] * v.z + matrix[1][3],
 			matrix[2][0] * v.x + matrix[2][1] * v.y + matrix[2][2] * v.z + matrix[2][3]);
+	}
+
+	// —— 仿射逆矩阵 ——
+	// 用于把射线从世界空间变换回模型空间（阴影求交用）。
+	// 本项目所有变换都是"旋转 + 缩放 + 平移"，最后一行恒为 (0,0,0,1)，
+	// 所以只需要对左上 3×3 求逆，平移部分取 -R⁻¹·t。
+	Matrix4 InverseAffine() const
+	{
+		const float a = matrix[0][0], b = matrix[0][1], c = matrix[0][2];
+		const float d = matrix[1][0], e = matrix[1][1], f = matrix[1][2];
+		const float g = matrix[2][0], h = matrix[2][1], i = matrix[2][2];
+
+		// 代数余子式
+		const float c00 =  (e * i - f * h);
+		const float c01 = -(d * i - f * g);
+		const float c02 =  (d * h - e * g);
+
+		const float det = a * c00 + b * c01 + c * c02;
+		if (std::fabs(det) < 1e-20f) return Identity();   // 退化矩阵，返回单位阵兜底
+
+		const float invDet = 1.0f / det;
+
+		Matrix4 r;
+		// 逆 = 伴随矩阵的转置 × 1/det
+		r.matrix[0][0] = c00 * invDet;
+		r.matrix[0][1] = -(b * i - c * h) * invDet;
+		r.matrix[0][2] =  (b * f - c * e) * invDet;
+		r.matrix[1][0] = c01 * invDet;
+		r.matrix[1][1] =  (a * i - c * g) * invDet;
+		r.matrix[1][2] = -(a * f - c * d) * invDet;
+		r.matrix[2][0] = c02 * invDet;
+		r.matrix[2][1] = -(a * h - b * g) * invDet;
+		r.matrix[2][2] =  (a * e - b * d) * invDet;
+
+		// 平移部分：-R⁻¹ · t
+		const float tx = matrix[0][3], ty = matrix[1][3], tz = matrix[2][3];
+		r.matrix[0][3] = -(r.matrix[0][0] * tx + r.matrix[0][1] * ty + r.matrix[0][2] * tz);
+		r.matrix[1][3] = -(r.matrix[1][0] * tx + r.matrix[1][1] * ty + r.matrix[1][2] * tz);
+		r.matrix[2][3] = -(r.matrix[2][0] * tx + r.matrix[2][1] * ty + r.matrix[2][2] * tz);
+		r.matrix[3][3] = 1.0f;
+
+		return r;
 	}
 };

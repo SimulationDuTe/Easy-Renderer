@@ -1,6 +1,7 @@
-﻿#pragma once
+#pragma once
 
 #include <algorithm>
+#include <cmath>
 
 #include "Matrix4.h"
 #include "Vec3.h"
@@ -90,6 +91,31 @@ public:
         Vec3 lookTarget = freeMode ? position + GetForward() : target;
         return Matrix4::LookAt(GetPosition(), lookTarget, Vec3(0, 1, 0));
     }
+
+    // —— 场景配置（sceneN.txt 的 camera 行）用的设置接口 ——
+    // 角度单位是弧度，由 Scene 解析时从“度”转换过来。
+    void SetOrbit(const Vec3& t, float dist, float yawRad, float pitchRad, float fovDeg)
+    {
+        target = t;
+        distance = std::max(0.5f, std::min(50.0f, dist));
+        yaw = yawRad;
+        pitch = std::max(-1.5f, std::min(1.5f, pitchRad));
+        fov = std::max(10.0f, std::min(120.0f, fovDeg));
+    }
+
+    // 进入自由模式并给定位姿（裁剪等功能测试时也用它把相机放进模型内部）
+    void SetFreePose(const Vec3& pos, float yawRad, float pitchRad)
+    {
+        freeMode = true;
+        position = pos;
+        yaw = yawRad;
+        pitch = std::max(-1.5f, std::min(1.5f, pitchRad));
+    }
+
+    Vec3 GetTarget() const { return target; }
+    float GetDistance() const { return distance; }
+    float GetYaw() const { return yaw; }
+    float GetPitch() const { return pitch; }
 
 private:
     // 环绕模式的相机位置：目标点 + 前方向 × 距离

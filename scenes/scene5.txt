@@ -1,3 +1,12 @@
 # 场景 5：雕像（大理石材质，按参考项目摆放 rot -90 90 0）
 # 注意：该模型有 42 万三角形，属于高模压力测试场景；scale 调小以放进默认相机视野
 mesh=scenes/statue/meshes/statue_mesh.obj;albedo=scenes/statue/materials/marble/marble_albedo.png;normal=scenes/statue/materials/marble/marble_normal.png;rough=scenes/statue/materials/marble/marble_rough.png;metal=scenes/statue/materials/marble/marble_metal.png;ao=scenes/statue/materials/marble/marble_ao.png;x=0;y=-0.5;rotx=-90;roty=90;scale=0.12;speed=0.01
+
+# —— 相机与光源（字段都可省略，省略时用代码里的默认值）——
+# camera: target=看向的点;dist=距离;yaw/pitch=角度;fov=视场角
+#         free=1 切自由相机，pos=x,y,z 给初始位置
+# light : type=f 固定 / o 环绕 / c 变色 / p 点光源；pos 与 color 用逗号分隔
+camera target=0,0,0;dist=5;yaw=0;pitch=0;fov=60
+light type=o;color=1,1,1
+light type=c;color=0.8,0.3,0.3
+light type=p;pos=0,1.5,-2;color=1,0.9,0.7

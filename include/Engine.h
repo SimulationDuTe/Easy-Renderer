@@ -1,9 +1,15 @@
-﻿#pragma once
+#pragma once
+
+#include <atomic>
+#include <string>
+#include <thread>
 
 #include "DisplayManager.h"
 #include "InputManager.h"
 #include "SceneManager.h"
 #include "RenderManager.h"
+#include "Settings.h"
+#include "LoadProgress.h"
 
 #include "imgui.h"
 
@@ -21,27 +27,86 @@ public:
         //启动显示：创建窗口、渲染器、纹理
         if (!display.StartUp(W, H)) return false;
 
-        //启动渲染管理器：按窗口尺寸创建 framebuffer、zbuffer
-        if (!renderManager.StartUp(display.Width(), display.Height())) return false;
+        // 先读用户设置：显示模式和 MSAA 档位都必须赶在创建缓冲之前确定
+        // （工作目录此时已经是资源缓存目录，settings.ini 就在那里）
+        settings.Load();
 
-        //加载场景：splash 显示进度，掩盖加载等待
-        display.ShowSplash("Loading scene 1/5 ...");
-        if (sceneManager.AddScene("main", "scenes/scene1.txt") == (size_t)-1) return false;
+        //启动渲染管理器：按窗口尺寸创建多重采样的颜色/深度平面
+        if (!renderManager.StartUp(display.Width(), display.Height(), settings.msaaSamples)) return false;
 
-        display.ShowSplash("Loading scene 2/5 ...");
-        if (sceneManager.AddScene("cerberus", "scenes/scene2.txt") == (size_t)-1) return false;
+        // 阴影参数直接写进着色器（面板里改的也是这几个字段）
+        ApplyShadowSettings();
 
-        display.ShowSplash("Loading scene 3/5 ...");
-        if (sceneManager.AddScene("chest", "scenes/scene3.txt") == (size_t)-1) return false;
+        // 立刻应用显示模式。放在加载之前有两个好处：
+        //   1. 开屏遮罩直接就以正确模式显示，不会再"切一下"
+        //   2. 避开"加载刚结束、窗口还被系统视为挂起时切全屏"这个坑
+        display.SetDisplayMode((int)settings.displayMode);
 
-        display.ShowSplash("Loading scene 4/5 ...");
-        if (sceneManager.AddScene("multiple", "scenes/scene4.txt") == (size_t)-1) return false;
+        // 场景加载（OBJ 解析 + 贴图解码 + mipmap）可能要几十秒。
+        // 如果放在主线程，这段时间里没有一个 Windows 消息被处理，
+        // 系统超过约 5 秒就会把窗口标成"未响应"（并顺带让后面的全屏切换失效）。
+        // 所以放到工作线程，主线程继续泵消息 + 重画开屏遮罩。
+        //
+        // 线程安全前提（已核对）：加载线程只碰 SceneManager / OBJ / 贴图，
+        // 这条路径上没有任何 SDL 调用；主线程只碰 SDL / ImGui。两边没有共享数据。
+        struct SceneSpec { const char* name; const char* file; };
+        static const SceneSpec kScenes[] =
+        {
+            { "main",     "scenes/scene1.txt" },
+            { "cerberus", "scenes/scene2.txt" },
+            { "chest",    "scenes/scene3.txt" },
+            { "multiple", "scenes/scene4.txt" },
+            { "statue",   "scenes/scene5.txt" },
+        };
+        const int sceneCount = (int)(sizeof(kScenes) / sizeof(kScenes[0]));
 
-        display.ShowSplash("Loading scene 5/5 ...");
-        if (sceneManager.AddScene("statue", "scenes/scene5.txt") == (size_t)-1) return false;
+        // 前置扫描：把会被加载的资源的计权体积加起来，作为进度条的分母。
+        // 只是一次目录遍历，几毫秒，但能让进度条按"真实的加载量"推进，
+        // 而不是按"第几个场景"跳 5 档（场景 5 是单个 42 万面的模型，
+        // 按场景数算的话会卡在 80% 十几秒）。
+        LoadProgress::Reset(LoadProgress::EstimateTotalWork("scenes"));
 
-        // 加载完成，立刻进入全屏展示模型
-        display.SetFullscreen(true);
+        std::atomic<int> loaded{ 0 };
+        std::atomic<bool> failed{ false };
+
+        std::thread worker([&]
+        {
+            for (int i = 0; i < sceneCount; ++i)
+            {
+                LoadProgress::SetLabel("scene " + std::to_string(i + 1) + "/" +
+                    std::to_string(sceneCount) + "  " + kScenes[i].name);
+
+                if (sceneManager.AddScene(kScenes[i].name, kScenes[i].file) == (size_t)-1)
+                {
+                    failed = true;
+                    return;
+                }
+                loaded = i + 1;
+            }
+
+            // 前置扫描是保守估计（会把 gun_mesh.obj、只在材质下拉框里用到的
+            // lapis 贴图也算进去），所以最后差一点点，这里直接收尾到 100%
+            LoadProgress::Finish();
+        });
+
+        // 等待期间保持窗口活着：每帧泵一次消息队列并重画开屏遮罩
+        while (loaded.load() < sceneCount && !failed.load())
+        {
+            if (display.PumpEvents()) quitEarly = true;
+
+            const float progress = LoadProgress::Indeterminate() ? -1.0f : LoadProgress::Fraction();
+            const std::string label = LoadProgress::GetLabel();
+            display.ShowSplash(progress, label.c_str());
+            SDL_Delay(16);   // 别把 CPU 全占了，加载线程还要用
+        }
+        worker.join();
+
+        if (failed.load()) return false;
+
+        // 收尾帧：让进度条真正走到 100% 再进画面。
+        // 主循环是在 loaded 到达场景数时就退出的，不等 worker 的 Finish()，
+        // 不收这一帧的话进度条会停在 95% 左右直接消失。
+        display.ShowSplash(1.0f, "ready");
 
         return true;
     }
@@ -50,10 +115,15 @@ public:
     // 每个循环 = 一帧
     void Run()
     {
+        if (quitEarly) return;   // 加载期间用户就要求退出了
+
+        // 加载可能花了几十秒，不重置的话首帧会被算成一个巨大的 delta
+        lastTicks = SDL_GetTicks();
+
         while (true)
         {
             //处理本帧所有 SDL 事件，翻译成高层输入意图
-            InputState s = input.Poll();
+            InputState s = input.Poll(settings);
 
             // 收到窗口关闭等退出请求，直接跳出主循环
             if (s.quit) break;
@@ -74,7 +144,18 @@ public:
             if (!scene) break;
 
             // 4. 把输入意图应用到当前场景的相机上
-            if (s.toggleFullscreen) display.ToggleFullscreen();   // 全屏切换
+            // ESC：开关设置浮层（不再直接退出程序）
+            if (s.toggleSettings) showSettings = !showSettings;
+
+            // F11：在全屏与窗口之间快速切换，并记住选择
+            if (s.toggleFullscreen)
+            {
+                settings.displayMode = (settings.displayMode == DisplayMode::Fullscreen)
+                    ? DisplayMode::Windowed : DisplayMode::Fullscreen;
+                display.SetDisplayMode((int)settings.displayMode);
+                settings.Save();
+            }
+
             // 按 F 切换环绕/自由模式
             if (s.toggleFreeMode) scene->camera.ToggleFreeMode();
 
@@ -82,8 +163,8 @@ public:
             scene->camera.Zoom(s.zoomFactor);
             scene->camera.AddFov(s.fovDelta);
 
-            // 自由模式移动（环绕模式下 Move 内部直接忽略）
-            const float moveSpeed = 0.1f;
+            // 自由模式移动（环绕模式下 Move 内部直接忽略），速度来自设置
+            const float moveSpeed = settings.moveSpeed;
             scene->camera.Move(s.moveForward * moveSpeed, s.moveRight * moveSpeed, 0.0f);
 
 
@@ -114,8 +195,8 @@ public:
             {
                 ImGui::Text("FPS: %.1f", fps);
                 ImGui::Text("Frame: %.1f ms", (float)deltaMs);
-                if (ImGui::Button("Fullscreen (F11)")) display.ToggleFullscreen();
-                if (ImGui::Button("Exit (ESC)")) quitRequested = true;
+                if (ImGui::Button("Settings (ESC)")) showSettings = true;
+                if (ImGui::Button("Exit")) quitRequested = true;
             }
             ImGui::End();
 
@@ -197,18 +278,130 @@ public:
             }
             ImGui::End();
 
-            // ================= 5. 渲染选项窗口 =================
-            ImGui::SetNextWindowPos(ImVec2(panelX, 560), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(300, 130), ImGuiCond_Always);
+            // ================= 5. 渲染选项窗口（右侧，给左侧腾出空间） =================
+            PBRShader& pbr = renderManager.GetShader();
+            const float rightX = ImGui::GetIO().DisplaySize.x - 308.0f;
+            ImGui::SetNextWindowPos(ImVec2(rightX, 8), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(300, 300), ImGuiCond_Always);
             if (ImGui::Begin("Render Options", nullptr, ImGuiWindowFlags_NoCollapse))
             {
-                PBRShader& pbr = renderManager.GetShader();
                 ImGui::Checkbox("Normal Map", &pbr.enableNormalMap);
                 ImGui::Checkbox("AO", &pbr.enableAO);
                 ImGui::Checkbox("Gamma", &pbr.enableGamma);
                 ImGui::Checkbox("Mipmap", &pbr.enableMipmap);
+
+                ImGui::Separator();
+                ImGui::Text("Post & Environment");
+                ImGui::Checkbox("Environment", &pbr.enableEnv);
+                ImGui::Checkbox("Sky", &pbr.enableSky);
+                ImGui::Checkbox("Tonemap (ACES)", &pbr.enableTonemap);
+                ImGui::SliderFloat("Exposure", &pbr.exposure, 0.2f, 3.0f, "%.2f");
+                ImGui::SliderFloat("Env Intensity", &pbr.env.intensity, 0.0f, 3.0f, "%.2f");
+
+                // 阴影比上面几个重得多，所以这里顺带把开关记进 settings.ini，
+                // 下次启动保持（ESC 浮层里也有同一个开关，两边绑的是同一个字段）
+                ImGui::Separator();
+                if (ImGui::Checkbox("Shadows", &pbr.shadowEnabled))
+                {
+                    settings.shadowsEnabled = pbr.shadowEnabled;
+                    settings.Save();
+                }
             }
             ImGui::End();
+
+            // ================= 6. 设置浮层（ESC 开关） =================
+            // 左侧栏已被 5 个面板占满，所以做成居中的浮层
+            if (showSettings)
+            {
+                const ImVec2 screen = ImGui::GetIO().DisplaySize;
+                ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f),
+                                        ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+                ImGui::SetNextWindowSize(ImVec2(400, 0), ImGuiCond_Always);
+
+                if (ImGui::Begin("Settings", nullptr,
+                        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
+                        ImGuiWindowFlags_NoMove))
+                {
+                    ImGui::Text("Display");
+                    int mode = (int)settings.displayMode;
+                    bool modeChanged = false;
+                    modeChanged |= ImGui::RadioButton("Fullscreen", &mode, 0);
+                    modeChanged |= ImGui::RadioButton("Borderless", &mode, 1);
+                    modeChanged |= ImGui::RadioButton("Window", &mode, 2);
+                    if (modeChanged)
+                    {
+                        settings.displayMode = (DisplayMode)mode;
+                        display.SetDisplayMode(mode);
+                        settings.Save();
+                    }
+                    ImGui::TextDisabled("F11 quick-toggles Fullscreen / Window");
+
+                    ImGui::Separator();
+                    ImGui::Text("Sensitivity");
+                    ImGui::SliderFloat("Orbit Mouse", &settings.orbitSensitivity, 0.001f, 0.02f, "%.4f");
+                    if (ImGui::IsItemDeactivatedAfterEdit()) settings.Save();
+                    ImGui::SliderFloat("Zoom Step", &settings.zoomStep, 0.02f, 0.30f, "%.2f");
+                    if (ImGui::IsItemDeactivatedAfterEdit()) settings.Save();
+                    ImGui::SliderFloat("Move Speed", &settings.moveSpeed, 0.01f, 0.50f, "%.2f");
+                    if (ImGui::IsItemDeactivatedAfterEdit()) settings.Save();
+                    ImGui::SliderFloat("FOV Step", &settings.fovStep, 0.2f, 5.0f, "%.1f");
+                    if (ImGui::IsItemDeactivatedAfterEdit()) settings.Save();
+
+                    ImGui::Separator();
+                    ImGui::Text("Anti-aliasing (MSAA)");
+                    int aa = settings.msaaSamples;
+                    bool aaChanged = false;
+                    aaChanged |= ImGui::RadioButton("Off", &aa, 1);
+                    ImGui::SameLine();
+                    aaChanged |= ImGui::RadioButton("2x", &aa, 2);
+                    ImGui::SameLine();
+                    aaChanged |= ImGui::RadioButton("4x", &aa, 4);
+                    if (aaChanged)
+                    {
+                        settings.msaaSamples = aa;
+                        renderManager.SetSampleCount(aa);
+                        settings.Save();
+                    }
+                    ImGui::TextDisabled("N sub-samples per pixel; shading still runs once");
+                    ImGui::Text("Sampling %d x %d @ %dx",
+                        display.Width(), display.Height(), renderManager.SampleCount());
+
+                    ImGui::Separator();
+                    ImGui::Text("Shadows (CPU ray-traced)");
+                    PBRShader& pbr = renderManager.GetShader();
+                    if (ImGui::Checkbox("Enabled", &pbr.shadowEnabled))
+                    {
+                        settings.shadowsEnabled = pbr.shadowEnabled;
+                        settings.Save();
+                    }
+                    if (pbr.shadowEnabled)
+                    {
+                        if (ImGui::SliderInt("Rays / pixel", &pbr.shadowSamples, 1, 16))
+                            settings.shadowSamples = pbr.shadowSamples;
+                        if (ImGui::IsItemDeactivatedAfterEdit()) settings.Save();
+
+                        if (ImGui::SliderFloat("Softness", &pbr.shadowSoftness, 0.0f, 0.15f, "%.3f"))
+                            settings.shadowSoftness = pbr.shadowSoftness;
+                        if (ImGui::IsItemDeactivatedAfterEdit()) settings.Save();
+
+                        if (ImGui::SliderInt("Shadow lights", &pbr.shadowMaxLights, 1, 4))
+                            settings.shadowMaxLights = pbr.shadowMaxLights;
+                        if (ImGui::IsItemDeactivatedAfterEdit()) settings.Save();
+
+                        ImGui::TextDisabled("1 ray = hard shadow; softness is the light's angular radius");
+                    }
+
+                    ImGui::Separator();
+                    if (ImGui::Button("Resume (ESC)", ImVec2(170, 0)))
+                    {
+                        showSettings = false;
+                        settings.Save();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Exit", ImVec2(90, 0))) quitRequested = true;
+                }
+                ImGui::End();
+            }
 
             if (quitRequested) break;
 
@@ -222,12 +415,26 @@ public:
 
 private:
 
+    // 把 settings 里的阴影参数同步到着色器（面板改的也是这几个字段）
+    void ApplyShadowSettings()
+    {
+        PBRShader& pbr = renderManager.GetShader();
+        pbr.shadowEnabled   = settings.shadowsEnabled;
+        pbr.shadowSamples   = settings.shadowSamples;
+        pbr.shadowSoftness  = settings.shadowSoftness;
+        pbr.shadowMaxLights = settings.shadowMaxLights;
+    }
+
     DisplayManager display;
     InputManager input;
     SceneManager sceneManager;
     RenderManager renderManager;
 
+    Settings settings;                   // 显示模式 + 灵敏度，存 settings.ini
+    bool showSettings = false;           // 设置浮层是否打开（ESC 开关）
+
     Uint64 lastTicks = SDL_GetTicks();   // 上一帧时间戳（FPS 用）
+    bool quitEarly = false;              // 加载期间是否收到过退出请求
 };
 
 

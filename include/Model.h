@@ -1,13 +1,17 @@
-﻿#pragma once
+#pragma once
 
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "Mesh.h"
 #include "Matrix4.h"
 #include "texture.h"
 #include "OBJLoader.h"
+#include "BVH.h"
+#include "LoadProgress.h"
 
 
 //每个模型的变换参数，平移 / 旋转(弧度) / 缩放。
@@ -29,6 +33,7 @@ struct Model
 	std::unique_ptr<texture> metalTex; //金属度贴图
 	std::unique_ptr<texture> aoTex;	   //AO图
 	AABox box;
+	BVH bvh;   // 模型空间的加速结构，阴影射线用（不建世界空间的，否则模型自转就要重建）
 
 	TransformParameters transform;      // 想在哪、转多少、缩多大
 	float angularSpeed = 0.01f;         // 绕 Y 的转速（演示用）
@@ -36,7 +41,29 @@ struct Model
 
 
 
+	// 进度条上显示的短名字（只取文件名）
+	static std::string LeafName(const std::string& path)
+	{
+		const size_t pos = path.find_last_of("/\\");
+		return (pos == std::string::npos) ? path : path.substr(pos + 1);
+	}
+
+	// 加载一张贴图并记账。path 为空就跳过（对应"这个材质没有这张图"）。
+	bool LoadOneTexture(std::unique_ptr<texture>& target, const std::string& path)
+	{
+		if (path.empty()) return true;
+
+		LoadProgress::SetLabel("texture  " + LeafName(path));
+		target = std::make_unique<texture>();
+		const bool ok = target->Load(path);
+		LoadProgress::Add(LoadProgress::FileSize(path));
+		return ok;
+	}
+
 	// 加载网格和贴图；网格失败直接失败，贴图失败也返回 false（失败时 sample 会兜底洋红）
+	//
+	// 进度记账要和 LoadProgress::EstimateTotalWork 的规则对上：
+	// .obj 计 3 份权重（解析 / 切线 / BVH 各 1 份），图片各计自己 1 份体积。
 	bool Load(const std::string& meshPath,
 		const std::string& texPath,
 		const std::string& normalPath = "",
@@ -44,46 +71,54 @@ struct Model
 		const std::string& metalPath = "",
 		const std::string& aoPath = "")
 	{
-		//加载模型
-		if (!loadOBJ(mesh, meshPath))
+		const uint64_t meshBytes = LoadProgress::FileSize(meshPath);
+
+		// ---- 网格解析：占 1 份。解析器内部会按文件读取位置报告内部进度 ----
+		LoadProgress::BeginItem("mesh  " + LeafName(meshPath), meshBytes);
+		const bool meshOk = loadOBJ(mesh, meshPath);
+		LoadProgress::EndItem();
+		if (!meshOk)
 		{
 			printf("Failed to load OBJ: %s\n", meshPath.c_str());
 			return false;
 		}
+
 		//创建包围盒
 		box = BuildAABB(mesh);
 
-		//加载纹理
-		tex = std::make_unique<texture>();
-		if (!tex->Load(texPath)) return false;
+		// ---- 贴图：每张按自己的文件体积计权 ----
+		if (!LoadOneTexture(tex, texPath)) return false;
+		if (!LoadOneTexture(normalTex, normalPath)) return false;
+		if (!LoadOneTexture(roughTex, roughPath)) return false;
+		if (!LoadOneTexture(metalTex, metalPath)) return false;
+		if (!LoadOneTexture(aoTex, aoPath)) return false;
 
-		//加载法线贴图
-		if (!normalPath.empty())
-		{
-			normalTex = std::make_unique<texture>();
-			if (!normalTex->Load(normalPath)) return false;
-		}
-		//加载粗糙度图
-		if (!roughPath.empty())
-		{
-			roughTex = std::make_unique<texture>();
-			if (!roughTex->Load(roughPath)) return false;
-		}
-		//加载金属度图						
-		if (!metalPath.empty())
-		{
-			metalTex = std::make_unique<texture>();
-			if (!metalTex->Load(metalPath)) return false;
-		}
-		//加载AO图						
-		if (!aoPath.empty())
-		{
-			aoTex = std::make_unique<texture>();
-			if (!aoTex->Load(aoPath)) return false;
-		}
+		// ---- 切线空间：占 1 份 ----
+		LoadProgress::BeginItem("tangents  " + LeafName(meshPath), meshBytes);
+		mesh.BuildTangentSpace();
+		LoadProgress::EndItem();
 
-		mesh.BuildTangentSpace();   //计算切线
+		// ---- BVH：占 1 份，构建内部会报告内部进度 ----
+		LoadProgress::BeginItem("BVH  " + LeafName(meshPath), meshBytes);
+		BuildShadowBVH();
+		LoadProgress::EndItem();
+
 		return true;
+	}
+
+	// 由网格建 BVH。索引非法的三角形（OBJ 里可能出现）直接跳过，交给 BVH 内部处理。
+	void BuildShadowBVH()
+	{
+		std::vector<uint32_t> indices;
+		indices.reserve(mesh.Faces.size() * 3);
+		for (const Face& f : mesh.Faces)
+		{
+			if (f.v[0] < 0 || f.v[1] < 0 || f.v[2] < 0) continue;
+			indices.push_back(static_cast<uint32_t>(f.v[0]));
+			indices.push_back(static_cast<uint32_t>(f.v[1]));
+			indices.push_back(static_cast<uint32_t>(f.v[2]));
+		}
+		bvh.Build(mesh.vertices, indices);
 	}
 
 	// 只重新加载材质贴图，网格和切线不变。

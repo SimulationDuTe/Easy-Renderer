@@ -1,12 +1,15 @@
-﻿#pragma once
+#pragma once
 
 #include "Vec3.h"
 #include "Matrix4.h"
 #include "texture.h"
 #include "Gamma.h"
+#include "Environment.h"
 #include "Light.h"
+#include "BVH.h"
 
 #include <algorithm>
+#include <cmath>
 
 
 struct Shader
@@ -278,8 +281,24 @@ struct PBRShader : Shader
 	bool enableGamma = true;
 	bool enableMipmap = true;
 
+	// 色调映射与环境光
+	bool enableTonemap = true;   // ACES 电影色调映射（关闭则直接 clamp/编码）
+	bool enableEnv = true;       // 程序化环境光：漫反射半球光 + 镜面反射
+	bool enableSky = true;       // 用同一套环境渐变当背景天空
+	float exposure = 1.0f;       // 曝光，1.0 为中性
+	Environment env;             // 环境颜色/太阳方向/强度
+
 	Vec3 varyingUV[3], varyingLightDir[3][MAX_LIGHTS], varyingViewDir[3];
 	float varyingAtten[3][MAX_LIGHTS];   // 点光源的距离衰减（方向光恒为 1）
+	Vec3 varyingWorldPos[3];             // 世界坐标：CPU 阴影射线需要它
+
+	// —— 阴影（CPU 射线求交）——
+	static constexpr float kShadowOffset = 0.003f;  // 射线起点沿法线外移，避免打到自身
+	const ShadowScene* shadowScene = nullptr;       // 场景里所有模型的 BVH（只读）
+	bool  shadowEnabled = false;
+	int   shadowSamples = 4;        // 每像素射线数：1 = 硬阴影
+	float shadowSoftness = 0.03f;   // 光源角度半径（弧度），越大半影越宽
+	int   shadowMaxLights = 1;      // 只让前 N 个光源投阴影，用来控制开销
 
 	Vec3 Vertex(const Vec3& pos, const Vec3& normal, const Vec3& uv, const Vec3& tangent, int index) override
 	{
@@ -316,6 +335,7 @@ struct PBRShader : Shader
 		}
 		varyingViewDir[index] = Vec3(T.dot(V), B.dot(V), N.dot(V));
 		varyingUV[index] = uv;
+		varyingWorldPos[index] = pos;   // 世界坐标，Fragment 里做阴影求交要用
 
 		return viewProj * pos;
 	}
@@ -380,6 +400,73 @@ struct PBRShader : Shader
 	// （旧版多光源 Fragment 已删除，统一使用下面的 SIMD + mipmap 版本）
 
 
+	// —— CPU 射线阴影的采样辅助 ——
+
+	// 圆盘上第 i 个采样点。黄金角螺旋：确定性、低差异，
+	// 静态画面不会像随机采样那样噪点乱跳，也不会有明显条带。
+	static void DiskSample(int i, int n, float& dx, float& dy)
+	{
+		const float r = sqrtf(((float)i + 0.5f) / (float)n);
+		const float a = (float)i * 2.39996323f;   // 黄金角（弧度）
+		dx = r * cosf(a);
+		dy = r * sinf(a);
+	}
+
+	// 由方向造一组正交基，用来在垂直于光的方向上做圆盘抖动
+	static void OrthoBasis(const Vec3& w, Vec3& u, Vec3& v)
+	{
+		const Vec3 helper = (fabsf(w.y) < 0.99f) ? Vec3(0.0f, 1.0f, 0.0f) : Vec3(1.0f, 0.0f, 0.0f);
+		u = helper.cross(w).normalized();
+		v = w.cross(u);
+	}
+
+	// 光源 l 对 P 点的可见度：1 = 完全照亮，0 = 全黑
+	float ShadowVisibility(const Vec3& P, const Vec3& geoN, int l) const
+	{
+		const BaseLight& light = lights[l];
+		const Vec3 origin = P + geoN * kShadowOffset;   // 沿法线外移，避免射线打到自身
+
+		const int samples = (shadowSamples < 1) ? 1 : shadowSamples;
+		const float soft = (samples > 1) ? shadowSoftness : 0.0f;
+
+		float lit = 0.0f;
+		for (int s = 0; s < samples; ++s)
+		{
+			float dx = 0.0f, dy = 0.0f;
+			if (soft > 0.0f) DiskSample(s, samples, dx, dy);
+
+			Vec3 dir;
+			float tMax;
+
+			if (light.type == 'p')
+			{
+				// 点光源：朝光源位置打，tMax 就是到光源的距离 ——
+				// 比光源更远的东西不该挡光，否则会凭空多出阴影
+				const Vec3 toLight = light.position - origin;
+				const float dist = sqrtf(toLight.dot(toLight));
+				if (dist <= 1e-5f) { lit += 1.0f; continue; }
+
+				const Vec3 w = toLight / dist;
+				Vec3 u, v;
+				OrthoBasis(w, u, v);
+				dir = (w + u * (dx * soft) + v * (dy * soft)).normalized();
+				tMax = dist - kShadowOffset;
+			}
+			else
+			{
+				// 方向光的 position 存的就是方向；在小锥内抖动方向，模拟有限大小的光源
+				const Vec3 w = light.Direction();
+				Vec3 u, v;
+				OrthoBasis(w, u, v);
+				dir = (w + u * (dx * soft) + v * (dy * soft)).normalized();
+				tMax = 1e6f;
+			}
+
+			if (!shadowScene->Occluded(origin, dir, tMax)) lit += 1.0f;
+		}
+
+		return lit / (float)samples;
+	}
 
 	Vec3 Fragment(float u, float v) override
 	{
@@ -434,6 +521,33 @@ struct PBRShader : Shader
 			         + varyingAtten[2][l] * v;
 		}
 
+		// 1.5) 阴影：先算好每个光源的可见度。
+		// 这一段含分支、循环和 BVH 遍历，没法塞进下面的 SIMD 循环，
+		// 所以单独算完存进数组，再让 SIMD 循环直接读取相乘。
+		float visibility[MAX_LIGHTS];
+		for (int l = 0; l < n; ++l) visibility[l] = 1.0f;
+
+		// 片元的世界坐标与几何法线：阴影与环境光都要用。
+		// 注意法线朝向要用“世界空间”的视线判断，不能拿切线空间的 V 去点乘。
+		const Vec3 P = varyingWorldPos[0] * (1 - u - v)
+		             + varyingWorldPos[1] * u
+		             + varyingWorldPos[2] * v;
+		const Vec3 toEye = cameraPos - P;
+		Vec3 geoN = (varyingWorldPos[1] - varyingWorldPos[0])
+			.cross(varyingWorldPos[2] - varyingWorldPos[0]).normalized();
+		if (geoN.dot(toEye) < 0.0f) geoN = geoN * -1.0f;
+
+		if (shadowEnabled && shadowScene && !shadowScene->objects.empty())
+		{
+			const int limit = std::min(n, shadowMaxLights);
+			for (int l = 0; l < limit; ++l)
+			{
+				// 背对光源的片元本来就不受这个光源照亮，不值得为它发一条射线
+				if (N.dot(L[l]) <= 0.0f) continue;
+				visibility[l] = ShadowVisibility(P, geoN, l);
+			}
+		}
+
 		// 2) SIMD 循环：迭代互不依赖，结果写数组
 		// 关键点：所有中间量都写成按 l 索引的数组，而不是累加进一个标量
 		// 这样每个 l 的迭代只写自己的槽位，编译器才能安全向量化
@@ -475,7 +589,7 @@ struct PBRShader : Shader
 				// BRDF × NdotL × 光源颜色：diffuse 是 kD*albedo/π（/π 保证半球积分守恒），
 				// 加 specular 后乘余弦定律 NdotL，再乘光色
 				//(diffuse+specular) 是 BRDF；×NdotL 是余弦定律（斜射变暗）；×lightColor 是光源颜色
-				radiance[l] = (kD[l] * albedo / PI + specular[l]) * NdotL[l] * lights[l].color * Atten[l];
+				radiance[l] = (kD[l] * albedo / PI + specular[l]) * NdotL[l] * lights[l].color * Atten[l] * visibility[l];
 		}
 
 		// 3) 求和单独做：累加不放进 SIMD 循环
@@ -488,12 +602,29 @@ struct PBRShader : Shader
 		// 环境光 + AO：AO 只衰减环境光，不影响直接光
 		Vec3 color = Lo + albedo * ambientStrength * ao;
 
-		// 输出：开启 Gamma 时线性 → sRGB；关闭则直接线性×255（画面会变亮，用于对比）
-		if (enableGamma)
-			return Vec3(LinearToSrgb(color.x * 255.0f),
-				LinearToSrgb(color.y * 255.0f),
-				LinearToSrgb(color.z * 255.0f));
-		return Vec3(color.x * 255.0f, color.y * 255.0f, color.z * 255.0f);
+		// 4) 程序化环境光：一块“天空 + 地面”的半球光，替代原来那点常数环境光。
+		//    漫反射按法线方向取环境色，镜面按反射方向取；粗糙度越大越接近平均值。
+		//    环境里带太阳，所以金属即使没有直射光也能反射出天光，不会发黑。
+		if (enableEnv)
+		{
+			const Vec3 Vw = toEye.normalized();
+			const float NdotVw = std::max(geoN.dot(Vw), 0.0f);
+			const Vec3 Fenv = FresnelSchlick(NdotVw, F0);
+
+			const Vec3 kDenv = (Vec3(1, 1, 1) - Fenv) * (1.0f - metallic);
+			const Vec3 diffuseEnv = albedo * env.Sample(geoN) * kDenv * ao;
+
+			const Vec3 R = Environment::Reflect(Vw * -1.0f, geoN);
+			Vec3 specEnv = env.Sample(R);
+			// 近似“预过滤”：把镜面反射往环境平均值拉，粗糙表面不会照出锐利天空
+			specEnv = specEnv + (env.Average() - specEnv) * (roughness * roughness);
+			const Vec3 specularEnv = specEnv * Fenv;
+
+			color = color + diffuseEnv + specularEnv;
+		}
+
+		// 输出：曝光 → 色调映射（可选）→ Gamma 编码（可选）
+		return EncodeOutput(color, enableTonemap, exposure, enableGamma);
 	}
 
 

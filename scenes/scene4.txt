@@ -4,3 +4,12 @@ mesh=scenes/teapotMultiMaterial/meshes/teapot_mesh.obj;albedo=scenes/teapotMulti
 mesh=scenes/teapotMultiMaterial/meshes/teapot_mesh.obj;albedo=scenes/teapotMultiMaterial/materials/granite/granite_albedo.png;normal=scenes/teapotMultiMaterial/materials/granite/granite_normal.png;rough=scenes/teapotMultiMaterial/materials/granite/granite_rough.png;metal=scenes/teapotMultiMaterial/materials/granite/granite_metal.png;ao=scenes/teapotMultiMaterial/materials/granite/granite_ao.png;x=4;rotx=90;scale=0.4;speed=0.01
 mesh=scenes/teapotMultiMaterial/meshes/teapot_mesh.obj;albedo=scenes/teapotMultiMaterial/materials/gold/gold_albedo.png;normal=scenes/teapotMultiMaterial/materials/gold/gold_normal.png;rough=scenes/teapotMultiMaterial/materials/gold/gold_rough.png;metal=scenes/teapotMultiMaterial/materials/gold/gold_metal.png;ao=scenes/teapotMultiMaterial/materials/gold/gold_ao.png;x=-2;rotx=90;scale=0.4;speed=0.01
 mesh=scenes/teapotMultiMaterial/meshes/teapot_mesh.obj;albedo=scenes/teapotMultiMaterial/materials/azulejos/azulejos_albedo.png;normal=scenes/teapotMultiMaterial/materials/azulejos/azulejos_normal.png;rough=scenes/teapotMultiMaterial/materials/azulejos/azulejos_rough.png;metal=scenes/teapotMultiMaterial/materials/azulejos/azulejos_metal.png;ao=scenes/teapotMultiMaterial/materials/azulejos/azulejos_ao.png;x=-4;rotx=90;scale=0.4;speed=0.01
+
+# —— 相机与光源（字段都可省略，省略时用代码里的默认值）——
+# camera: target=看向的点;dist=距离;yaw/pitch=角度;fov=视场角
+#         free=1 切自由相机，pos=x,y,z 给初始位置
+# light : type=f 固定 / o 环绕 / c 变色 / p 点光源；pos 与 color 用逗号分隔
+camera target=0,0,0;dist=5;yaw=0;pitch=0;fov=60
+light type=o;color=1,1,1
+light type=c;color=0.8,0.3,0.3
+light type=p;pos=0,1.5,-2;color=1,0.9,0.7

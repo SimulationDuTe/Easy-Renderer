@@ -1,1 +1,10 @@
 mesh=scenes/chest/meshes/chest_mesh.obj;albedo=scenes/chest/materials/chest_albedo.png;normal=scenes/chest/materials/chest_normal.png;rough=scenes/chest/materials/chest_rough.png;metal=scenes/chest/materials/chest_metal.png;ao=scenes/chest/materials/chest_ao.png;x=0;scale=1;speed=0.02
+
+# —— 相机与光源（字段都可省略，省略时用代码里的默认值）——
+# camera: target=看向的点;dist=距离;yaw/pitch=角度;fov=视场角
+#         free=1 切自由相机，pos=x,y,z 给初始位置
+# light : type=f 固定 / o 环绕 / c 变色 / p 点光源；pos 与 color 用逗号分隔
+camera target=0,0,0;dist=5;yaw=0;pitch=0;fov=60
+light type=o;color=1,1,1
+light type=c;color=0.8,0.3,0.3
+light type=p;pos=0,1.5,-2;color=1,0.9,0.7

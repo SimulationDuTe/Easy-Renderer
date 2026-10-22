@@ -1,4 +1,6 @@
-﻿#pragma once
+#pragma once
+
+#include <cmath>
 
 #include "Vec3.h"
 #include "Matrix4.h"

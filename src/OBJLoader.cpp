@@ -1,10 +1,12 @@
-﻿#include "OBJLoader.h"
+#include "OBJLoader.h"
 #include <fstream>
 #include <sstream>
 
+#include "LoadProgress.h"
+
 bool loadOBJ(Mesh& mesh, const std::string& path)
 {
-    std::ifstream file(path);
+    std::ifstream file(path, std::ios::binary);
     if (!file) return false;
 
     // 清空旧数据
@@ -13,9 +15,18 @@ bool loadOBJ(Mesh& mesh, const std::string& path)
     mesh.Textures.clear();
     mesh.Faces.clear();
 
+    // 按文件读取位置报告进度。42 万面的 OBJ 是整个加载里最慢的一环，
+    // 不在文件内部报进度的话，进度条会在这里停很久，看着像卡死。
+    const double fileSize = (double)LoadProgress::FileSize(path);
+
     std::string line;
+    unsigned int lineNo = 0;
     while (std::getline(file, line))   
     {
+        // 每 8192 行更新一次：报告太频繁反而会被流位置查询拖慢
+        if (((++lineNo) & 0x1FFFu) == 0 && fileSize > 0.0)
+            LoadProgress::SetItemFraction((double)file.tellg() / fileSize);
+
         std::istringstream ss(line);
         std::string type;
         ss >> type;

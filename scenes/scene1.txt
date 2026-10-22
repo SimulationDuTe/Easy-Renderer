@@ -1,3 +1,12 @@
 # 场景 1：左火警栓（金属）+ 右 diablo（粗糙金属）
 mesh=scenes/firehydrant/meshes/firehydrant_mesh.obj;albedo=scenes/firehydrant/materials/firehydrant/firehydrant_albedo.png;normal=scenes/firehydrant/materials/firehydrant/firehydrant_normal.png;rough=scenes/firehydrant/materials/firehydrant/firehydrant_rough.png;metal=scenes/firehydrant/materials/firehydrant/firehydrant_metal.png;ao=scenes/firehydrant/materials/firehydrant/firehydrant_ao.png;x=-2;scale=1.5;speed=0.01
 mesh=scenes/diablo3_pose/meshes/diablo3_pose.obj;albedo=scenes/diablo3_pose/materials/diablo3_pose_diffuse.png;normal=scenes/diablo3_pose/materials/test_normal.png;rough=scenes/diablo3_pose/materials/test_rough_high.png;metal=scenes/diablo3_pose/materials/test_metal_white.png;ao=scenes/diablo3_pose/materials/test_ao_white.png;x=2;scale=1;speed=0.02
+
+# —— 相机与光源（字段都可省略，省略时用代码里的默认值）——
+# camera: target=看向的点;dist=距离;yaw/pitch=角度;fov=视场角
+#         free=1 切自由相机，pos=x,y,z 给初始位置
+# light : type=f 固定 / o 环绕 / c 变色 / p 点光源；pos 与 color 用逗号分隔
+camera target=0,0,0;dist=5;yaw=0;pitch=0;fov=60
+light type=o;color=1,1,1
+light type=c;color=0.8,0.3,0.3
+light type=p;pos=0,1.5,-2;color=1,0.9,0.7

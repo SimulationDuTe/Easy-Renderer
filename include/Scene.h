@@ -1,6 +1,7 @@
-﻿#pragma once
+#pragma once
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -12,8 +13,9 @@
 #include "Light.h"
 
 
-// 一个场景 = 模型列表（相机、灯光后面再搬进来）。
-// 参考项目 scene.h 的简化版：从 txt 配置文件加载所有模型。
+// 一个场景 = 若干个模型 + 一台相机 + 一组光源，全部由 txt 描述。
+// 参考项目 scene.h 的简化版，但相机与光源也做成了配置项（sceneN.txt 里的
+// camera / light 行），代码里只保留“没有配置时”的默认值。
 class Scene
 {
 public:
@@ -32,7 +34,11 @@ public:
 		}
 	}
 
-	// 加载场景配置文件。每行一个模型，用分号分隔 key=value。
+	// 加载场景配置文件。一行一个对象，用分号分隔 key=value：
+	//   camera target=0,0,0;dist=5;yaw=0;pitch=0;fov=60
+	//   light  type=o;color=1,1,1
+	//   mesh=...;albedo=...;x=..;scale=..
+	// 以 # 开头的是注释，空行忽略。
 	bool Load(const std::string& configPath)
 	{
 		std::ifstream file(configPath);
@@ -47,10 +53,20 @@ public:
 		while (std::getline(file, line))
 		{
 			lineNo++;
-			if (line.empty() || line[0] == '#') continue;//空行或注释
-			if (!ParseModelLine(line))
+			if (!line.empty() && line.back() == '\r') line.pop_back();
+			const std::string text = Trim(line);
+			if (text.empty() || text[0] == '#') continue;//空行或注释
+
+			// 先看这一行是不是 camera / light，剩下的一律按模型行解析
+			const std::string kind = FirstToken(text);
+			bool ok = true;
+			if (kind == "camera")      ok = ParseCameraLine(text);
+			else if (kind == "light")  ok = ParseLightLine(text);
+			else                       ok = ParseModelLine(text);
+
+			if (!ok)
 			{
-				printf("Bad model line %d: %s\n", lineNo, line.c_str());
+				printf("Bad scene line %d: %s\n", lineNo, text.c_str());
 				return false;
 			}
 		}
@@ -81,6 +97,131 @@ public:
 	}
 
 private:
+	// ---- 文本小工具 ----
+	static std::string Trim(const std::string& s)
+	{
+		size_t b = s.find_first_not_of(" \t");
+		// 记事本保存的 UTF-8 带 BOM，不清掉的话第一行会被当成未知关键字
+		if (b != std::string::npos && s.compare(b, 3, "\xEF\xBB\xBF") == 0)
+			b = s.find_first_not_of(" \t", b + 3);
+		if (b == std::string::npos) return std::string();
+		const size_t e = s.find_last_not_of(" \t");
+		return s.substr(b, e - b + 1);
+	}
+
+	// 取行首的关键字：到 ; = 空格 为止（"camera target=..." → "camera"）
+	static std::string FirstToken(const std::string& line)
+	{
+		const size_t end = line.find_first_of(";= \t");
+		return Trim(end == std::string::npos ? line : line.substr(0, end));
+	}
+
+	static bool ToFloat(const std::string& s, float& out)
+	{
+		if (s.empty()) return false;
+		char* end = nullptr;
+		const float v = std::strtof(s.c_str(), &end);
+		if (end == s.c_str()) return false;
+		out = v;
+		return true;
+	}
+
+	// "0,1.5,-2" → Vec3
+	static bool ToVec3(const std::string& s, Vec3& out)
+	{
+		std::istringstream ss(s);
+		std::string part;
+		float v[3] = { 0.0f, 0.0f, 0.0f };
+		for (int i = 0; i < 3; ++i)
+		{
+			if (!std::getline(ss, part, ',')) return false;
+			if (!ToFloat(Trim(part), v[i])) return false;
+		}
+		out = Vec3(v[0], v[1], v[2]);
+		return true;
+	}
+
+	static float Deg2Rad(float d) { return d * 3.14159265358979f / 180.0f; }
+
+	// 行首关键字会粘在第一个键上（"light type" / "camera target"），这里剥掉
+	static std::string NormalizeKey(const std::string& key)
+	{
+		const size_t sp = key.find(' ');
+		return (sp == std::string::npos) ? key : Trim(key.substr(sp + 1));
+	}
+
+	// camera target=0,0,0;dist=5;yaw=0;pitch=0;fov=60[;free=1;pos=x,y,z]
+	bool ParseCameraLine(const std::string& line)
+	{
+		Vec3 target = camera.GetTarget();
+		Vec3 pos = camera.GetPosition();
+		float dist = camera.GetDistance();
+		float yaw = camera.GetYaw();       // 内部是弧度，只有解析到的值才做度→弧度
+		float pitch = camera.GetPitch();
+		float fov = camera.GetFov();
+		bool free = false;
+
+		std::istringstream ss(line);
+		std::string token;
+		while (std::getline(ss, token, ';'))
+		{
+			const size_t eq = token.find('=');
+			if (eq == std::string::npos) continue;
+			const std::string key = NormalizeKey(Trim(token.substr(0, eq)));
+			const std::string val = Trim(token.substr(eq + 1));
+
+			float deg = 0.0f;
+			if (key == "target")      ToVec3(val, target);
+			else if (key == "pos")    ToVec3(val, pos);
+			else if (key == "dist")   ToFloat(val, dist);
+			else if (key == "yaw")    { if (ToFloat(val, deg)) yaw = Deg2Rad(deg); }
+			else if (key == "pitch")  { if (ToFloat(val, deg)) pitch = Deg2Rad(deg); }
+			else if (key == "fov")    ToFloat(val, fov);
+			else if (key == "free")   { if (ToFloat(val, deg)) free = (deg != 0.0f); }
+		}
+
+		if (free) camera.SetFreePose(pos, yaw, pitch);
+		else      camera.SetOrbit(target, dist, yaw, pitch, fov);
+		return true;
+	}
+
+	// light type=o|f|c|p;pos=x,y,z;color=r,g,b;radius=2;speed=0.02
+	bool ParseLightLine(const std::string& line)
+	{
+		BaseLight light;
+
+		std::istringstream ss(line);
+		std::string token;
+		while (std::getline(ss, token, ';'))
+		{
+			const size_t eq = token.find('=');
+			if (eq == std::string::npos) continue;
+			const std::string key = NormalizeKey(Trim(token.substr(0, eq)));
+			const std::string val = Trim(token.substr(eq + 1));
+
+			if (key == "type")
+			{
+				if (val.empty()) return false;
+				const char t = val[0];
+				if (t != 'f' && t != 'o' && t != 'c' && t != 'p') return false;
+				light.type = t;
+			}
+			else if (key == "pos")    ToVec3(val, light.position);
+			else if (key == "x")      ToFloat(val, light.position.x);
+			else if (key == "y")      ToFloat(val, light.position.y);
+			else if (key == "z")      ToFloat(val, light.position.z);
+			else if (key == "color")  ToVec3(val, light.color);
+			else if (key == "colorx") ToFloat(val, light.color.x);
+			else if (key == "colory") ToFloat(val, light.color.y);
+			else if (key == "colorz") ToFloat(val, light.color.z);
+			else if (key == "radius") ToFloat(val, light.radius);
+			else if (key == "speed")  ToFloat(val, light.angularSpeed);
+		}
+
+		lights.push_back(light);
+		return true;
+	}
+
 	// 解析一行：mesh=...;albedo=...;normal=...;rough=...;metal=...;ao=...;x=..;y=..;z=..;scale=..;speed=..
 	bool ParseModelLine(const std::string& line)
 	{

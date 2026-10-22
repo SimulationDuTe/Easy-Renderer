@@ -71,13 +71,13 @@ package "渲染核心" {
   }
   class FaceOutput <<struct>> {
     + visible : bool
+    + numLights : int
+    + mipLevel : float
     + clip : Vec3[3]
     + invW : float[3]
-    + uv : Vec3[3]
-    + lightDir : Vec3[3][4]
-    + atten : float[3][4]
-    + viewDir : Vec3[3]
-    + mipLevel : float
+    + uv : float[3][2]
+    + viewDir : float[3][3]
+    + worldPos : float[3][3]
   }
   class "Buffer<T>" <<template>> {
     - mWidth : int
@@ -254,7 +254,7 @@ Model *-- "1" AABox
 Mesh *-- "0..*" Face
 Face ..> Mesh : 索引引用 v / vt / vn
 EasyRenderer *-- "1..2" "Buffer<T>" : frameBuffer / zBuffer
-EasyRenderer *-- "0..*" FaceOutput : 每帧重建
+EasyRenderer *-- "0..*" FaceOutput : 复用场地（成员，不每帧重建）
 EasyRenderer ..> Rasterizer : «use»
 EasyRenderer ..> Frustum : «use»
 Frustum *-- "6" Plane
@@ -273,7 +273,8 @@ note bottom of Shader
 end note
 
 note right of FaceOutput
-  每个三角形 408 字节
+  每个三角形 168 字节（几何部分），
+  光照数据另存于按灯数步长的共享场地
 end note
 
 @enduml

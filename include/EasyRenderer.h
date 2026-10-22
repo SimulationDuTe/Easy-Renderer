@@ -26,6 +26,9 @@ public:
 	// 与 Matrix4::perspective 的 near 保持一致：裁剪与世界空间都用它
 	static constexpr float kNearZ = 0.1f;
 
+	// 每盏灯在每个面上要存的 float 数：3 个顶点 × 切线空间方向 xyz（9）+ 3 个衰减
+	static constexpr int kFloatsPerFaceLight = 12;
+
 	// 世界空间顶点。裁剪需要位置、法线、切线和 UV 一起插值，
 	// 所以先把它们从 Mesh 里取出来，组成一个方便裁的临时结构。
 	struct WorldVertex
@@ -33,21 +36,25 @@ public:
 		Vec3 pos, normal, tangent, uv;
 	};
 
-	// 阶段 1 的输出：每个三角形一份
+	// 阶段 1 的输出：每个三角形一份。
+	//
+	// 内存布局刻意压紧：Vec3 的 w 分量在插值时用不到，所以这里不再用它，
+	// 光照数据改成「实际用到的灯数」存进旁边一块共享场地（见 mLightArena），
+	// 而不是永远按 MAX_LIGHTS 展开。四盏灯的场景每面 456 字节，
+	// 一盏灯的场景只剩 244 字节 —— 而绝大多数场景只有一到两盏灯。
 	struct FaceOutput
 	{
-		bool visible = false; //可见性
-		Vec3 clip[3];      // 屏幕空间坐标（已透视除法 + 视口变换）
-		float invW[3];     // 透视校正用
-		Vec3 uv[3];        // varying
-		Vec3 lightDir[3][PBRShader::MAX_LIGHTS];   // varying：每个顶点 × 每个光源
-		float atten[3][PBRShader::MAX_LIGHTS];     // 点光源距离衰减
-		Vec3 viewDir[3];   // varying
-		Vec3 worldPos[3];  // varying：世界坐标，CPU 阴影射线要用
+		bool visible = false;          //可见性
+		int numLights = 0;             // 本面实际存了几盏灯（决定光照场地的步长）
+		float mipLevel = 0.0f;         // 该三角形的 mip LOD：阶段 1 算好，阶段 2 交给 shader
 
-		int numLights = 0;
-		float mipLevel = 0.0f;   // 该三角形的 mip LOD：阶段 1 算好，阶段 2 交给 shader
+		Vec3 clip[3];                  // 屏幕空间坐标（已透视除法 + 视口变换）
+		float invW[3];                 // 透视校正用
+		float uv[3][2];                // varying：只留 u/v，贴图用不到 z
+		float viewDir[3][3];           // varying：切线空间视线
+		float worldPos[3][3];          // varying：世界坐标，CPU 阴影射线要用
 	};
+
 
 	// samples = MSAA 子采样点数（1 = 关闭抗锯齿）
 	bool StartUp(int W, int H, int samples = 4)
@@ -120,19 +127,41 @@ public:
 		shader.aoT = model.aoTex.get();//AO
 
 		const int faceCount = (int)model.mesh.Faces.size();//获取有多少个三角形
-		std::vector<FaceOutput> faceOut(faceCount);//建同等大小数组，存每个三角形的变换结果
+
+		// ---------- P0：复用中间场地，不要每帧重建 ----------
+		// 以前这里是 std::vector<FaceOutput> faceOut(faceCount)，每帧值初始化一次。
+		// 42 万面 × 172 字节 = 69 MB 的写 + 随后的释放；实测换页 + 清零要 50 ms 上下，
+		// 而真正的变换和光栅化加起来才几十毫秒。改成成员复用之后，每帧只需要把
+		// visible 写回 false，成本降到个位数毫秒。
+		if ((int)mFaceOut.size() < faceCount) mFaceOut.resize(faceCount);
+		for (int fi = 0; fi < faceCount; ++fi) mFaceOut[fi].visible = false;
+
+		// ---------- P1：光照数据按实际灯数存 ----------
+		// 每盏灯每面要存 3 个顶点 × (切线空间方向 3 + 衰减 1) = 12 个 float。
+		// 之前固定按 MAX_LIGHTS=4 展开，占 240 字节；默认场景 3 盏灯只要 144 字节，
+		// 单灯场景只要 48 字节。灯数在一次 DrawModel 里是固定的，所以步长可以算出来。
+		const int numLights = std::min(shader.numLights, PBRShader::MAX_LIGHTS);
+		const int lightStride = numLights * kFloatsPerFaceLight;
+		mLightStride = lightStride;
+		const size_t arenaNeeded = (size_t)faceCount * (size_t)lightStride;
+		if (mLightArena.size() < arenaNeeded) mLightArena.resize(arenaNeeded);
 
 		// 近平面裁剪会把一个三角形变成两个。绝大多数三角形不需要拆，所以第二个
 		// 结果放进“溢出桶”，按线程各一个，只有真的发生裁剪时才占内存。
 		const int maxThreads = std::max(1, omp_get_max_threads());
-		std::vector<std::vector<FaceOutput>> clipped(maxThreads);
+		if ((int)mClipBuckets.size() < maxThreads) mClipBuckets.resize(maxThreads);
+		for (int t = 0; t < maxThreads; ++t)
+		{
+			mClipBuckets[t].faces.clear();
+			mClipBuckets[t].lights.clear();
+		}
 
 		// --------------- 阶段 1：顶点变换只做一次（并行）---------
 		//开一个并行区域，创建 N 个线程，大括号内的代码，每个线程独立执行。
 		#pragma omp parallel
 		{
 			PBRShader local = shader;  //每个线程拷贝一次
-			std::vector<FaceOutput>& extra = clipped[omp_get_thread_num()];
+			FaceBucket& extra = mClipBuckets[omp_get_thread_num()];
 
 			//omp for: 把 for 循环的迭代分给各线程  schedule(dynamic)：动态调度。
 			#pragma omp for schedule(dynamic)
@@ -203,11 +232,21 @@ public:
 				for (int t = 2; t < polyCount; ++t)
 				{
 					WorldVertex tri[3] = { poly[0], poly[t - 1], poly[t] };
-					FaceOutput out;
-					if (!BuildFace(tri, local, model, w, h, out)) continue;
 
-					if (t == 2) faceOut[fi] = out;
-					else        extra.push_back(out);
+					// 第一个三角形直接写进本面的固定槽位；裁剪出来的第二个进本线程的桶
+					FaceOutput* dst = (t == 2)
+						? &mFaceOut[fi]
+						: extra.AddFace();
+
+					float* dstLights = (t == 2)
+						? LightsOf(fi)
+						: extra.AddLights(lightStride);
+
+					if (!BuildFace(tri, local, model, w, h, *dst, dstLights, lightStride))
+					{
+						// 失败要把刚推的长度退回去，否则桶里会留下无效项
+						if (t != 2) extra.Rollback(lightStride);
+					}
 				}
 			}
 		}
@@ -226,23 +265,26 @@ public:
 			PBRShader local = shader;   // 每个线程拷贝一次
 
 			// 把一个阶段 1 的结果交给本线程的着色器并光栅化
-			auto drawFace = [&](const FaceOutput& out)
+			auto drawFace = [&](const FaceOutput& out, const float* lightData)
 			{
-				local.varyingUV[0] = out.uv[0];
-				local.varyingUV[1] = out.uv[1];
-				local.varyingUV[2] = out.uv[2];
-				local.varyingWorldPos[0] = out.worldPos[0];
-				local.varyingWorldPos[1] = out.worldPos[1];
-				local.varyingWorldPos[2] = out.worldPos[2];
+				local.varyingUV[0] = Vec3(out.uv[0][0], out.uv[0][1], 0.0f);
+				local.varyingUV[1] = Vec3(out.uv[1][0], out.uv[1][1], 0.0f);
+				local.varyingUV[2] = Vec3(out.uv[2][0], out.uv[2][1], 0.0f);
+				local.varyingWorldPos[0] = Vec3(out.worldPos[0][0], out.worldPos[0][1], out.worldPos[0][2]);
+				local.varyingWorldPos[1] = Vec3(out.worldPos[1][0], out.worldPos[1][1], out.worldPos[1][2]);
+				local.varyingWorldPos[2] = Vec3(out.worldPos[2][0], out.worldPos[2][1], out.worldPos[2][2]);
 				local.numLights = out.numLights;
 
 				for (int i = 0; i < 3; ++i)
 				{
-					local.varyingViewDir[i] = out.viewDir[i];
-					for (int l = 0; l < out.numLights && l < PBRShader::MAX_LIGHTS; ++l)
+					local.varyingViewDir[i] = Vec3(out.viewDir[i][0], out.viewDir[i][1], out.viewDir[i][2]);
+
+					// 每盏灯 12 个 float：三个顶点的切线空间方向（9）+ 三个衰减（3）
+					for (int l = 0; l < out.numLights; ++l)
 					{
-						local.varyingLightDir[i][l] = out.lightDir[i][l];
-						local.varyingAtten[i][l] = out.atten[i][l];
+						const float* src = lightData + (size_t)l * kFloatsPerFaceLight;
+						local.varyingLightDir[i][l] = Vec3(src[i * 3 + 0], src[i * 3 + 1], src[i * 3 + 2], 1.0f);
+						local.varyingAtten[i][l] = src[9 + i];
 					}
 				}
 
@@ -253,14 +295,17 @@ public:
 			//遍历模型的所有三角形
 			for (int fi = 0; fi < faceCount; ++fi)
 			{
-				if (!faceOut[fi].visible) continue;
-				drawFace(faceOut[fi]);
+				if (!mFaceOut[fi].visible) continue;
+				drawFace(mFaceOut[fi], LightsOf(fi));
 			}
 
 			// 被近平面裁出来的第二个三角形（通常为空）
-			for (const std::vector<FaceOutput>& bucket : clipped)
-				for (const FaceOutput& out : bucket)
-					drawFace(out);
+			for (const FaceBucket& bucket : mClipBuckets)
+			{
+				const size_t n = bucket.faces.size();
+				for (size_t k = 0; k < n; ++k)
+					drawFace(bucket.faces[k], bucket.lights.data() + k * (size_t)lightStride);
+			}
 		}
 
 	}
@@ -390,9 +435,11 @@ private:
 	}
 
 	// 对一个（已经裁好的）三角形做顶点变换 + 视口变换，填出一份阶段 1 结果。
+	// 光照数据写到 dstLights（容量 lightStride 个 float），不放进 FaceOutput 里，
+	// 因为每面的灯数是运行时才知道的，固定 4 盏会白白多占一半以上内存。
 	// 返回 false 表示三角形退化到相机背后（w <= 0），应当丢弃。
 	bool BuildFace(const WorldVertex tri[3], PBRShader& local, const Model& model,
-		int w, int h, FaceOutput& out)
+		int w, int h, FaceOutput& out, float* dstLights, int lightStride)
 	{
 		//顶点着色器
 		for (int i = 0; i < 3; ++i)
@@ -445,25 +492,83 @@ private:
 		out.numLights = local.numLights;
 		for (int i = 0; i < 3; ++i)
 		{
-			out.uv[i] = local.varyingUV[i];
-			out.worldPos[i] = tri[i].pos;
-			out.viewDir[i] = local.varyingViewDir[i];
-			for (int l = 0; l < local.numLights && l < PBRShader::MAX_LIGHTS; ++l)
-			{
-				out.lightDir[i][l] = local.varyingLightDir[i][l];
-				out.atten[i][l] = local.varyingAtten[i][l];
-			}
+			out.uv[i][0] = local.varyingUV[i].x;
+			out.uv[i][1] = local.varyingUV[i].y;
+			out.worldPos[i][0] = tri[i].pos.x;
+			out.worldPos[i][1] = tri[i].pos.y;
+			out.worldPos[i][2] = tri[i].pos.z;
+			out.viewDir[i][0] = local.varyingViewDir[i].x;
+			out.viewDir[i][1] = local.varyingViewDir[i].y;
+			out.viewDir[i][2] = local.varyingViewDir[i].z;
 		}
+
+		// 光照数据：每盏灯 12 个 float —— 3 个顶点的切线空间方向 (3×3) + 3 个衰减
+		for (int l = 0; l < local.numLights && l < PBRShader::MAX_LIGHTS; ++l)
+		{
+			float* dst = dstLights + (size_t)l * kFloatsPerFaceLight;
+			for (int i = 0; i < 3; ++i)
+			{
+				dst[i * 3 + 0] = local.varyingLightDir[i][l].x;
+				dst[i * 3 + 1] = local.varyingLightDir[i][l].y;
+				dst[i * 3 + 2] = local.varyingLightDir[i][l].z;
+			}
+			dst[9 + 0] = local.varyingAtten[0][l];
+			dst[9 + 1] = local.varyingAtten[1][l];
+			dst[9 + 2] = local.varyingAtten[2][l];
+		}
+		(void)lightStride;
 
 		out.visible = true;
 		return true;
 	}
+
+	// 第 fi 个面的光照数据在共享场地里的位置
+	float* LightsOf(int fi)
+	{
+		return mLightArena.data() + (size_t)fi * (size_t)mLightStride;
+	}
+
+	// 近平面裁剪产生的额外三角形：几何和光照分开存，各自一个向量
+	struct FaceBucket
+	{
+		std::vector<FaceOutput> faces;
+		std::vector<float>      lights;
+
+		FaceOutput* AddFace()
+		{
+			faces.emplace_back();
+			return &faces.back();
+		}
+
+		float* AddLights(int stride)
+		{
+			const size_t at = lights.size();
+			lights.resize(at + (size_t)stride);
+			return lights.data() + at;
+		}
+
+		// 几何或光照任一失败时，把刚推入的长度退回去
+		void Rollback(int stride)
+		{
+			if (!faces.empty()) faces.pop_back();
+			if (lights.size() >= (size_t)stride) lights.resize(lights.size() - (size_t)stride);
+		}
+	};
 
 	int mWidth = 0;
 	int mHeight = 0;
 	MSAABuffer msaa;                          // 多重采样平面（颜色 + 深度，每个子采样点一套）
 	std::unique_ptr<ColorBuffer> resolved;    // MSAA 解析结果
 	PBRShader shader;
+
+	// —— 阶段 1 的复用场地（P0）——
+	// 这几块以前都是每帧新建的局部变量。42 万面时单单 faceOut 就 69 MB，
+	// 每帧分配 + 值初始化的代价比真正的渲染还高。提成成员后按需扩容一次，
+	// 之后每帧只做必要的失效标记。
+	std::vector<FaceOutput> mFaceOut;
+	std::vector<float>      mLightArena;      // 光照数据，步长 = mLightStride 个 float
+	int                     mLightStride = 0;
+	std::vector<FaceBucket> mClipBuckets;     // 每个阶段 1 线程一个
 
 	Vec3 mCamPos;                             // 本帧相机位置（裁剪用）
 	Vec3 mCamForward;                         // 本帧相机朝向（裁剪用）

@@ -53,13 +53,13 @@ class texture {
 
 class FaceOutput <<struct>> {
   + visible : bool
+  + numLights : int
+  + mipLevel : float
   + clip : Vec3[3]
   + invW : float[3]
-  + uv : Vec3[3]
-  + lightDir : Vec3[3][4]
-  + atten : float[3][4]
-  + viewDir : Vec3[3]
-  + mipLevel : float
+  + uv : float[3][2]
+  + viewDir : float[3][3]
+  + worldPos : float[3][3]
 }
 
 class AABox <<struct>> {
@@ -90,9 +90,10 @@ note top right of Face
 end note
 
 note right of FaceOutput
-  FaceOutput 每个三角形 408 字节：
-  8 项成员按 3 个角展开，
-  lightDir / atten 为 3×4 数组。
+  FaceOutput 每个三角形 168 字节（几何部分）：
+  光照数据 lightDir / atten 不再内联，
+  改为按实际灯数存放的共享场地，
+  每盏灯 12 个 float（方向 9 + 衰减 3）。
 end note
 
 note bottom

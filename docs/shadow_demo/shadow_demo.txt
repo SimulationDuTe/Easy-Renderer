@@ -1,0 +1,6 @@
+# 阴影演示场景（仅用于 render_shot 出图，不随程序发布）
+mesh=docs/shadow_demo/floor.obj;albedo=scenes/statue/materials/marble/marble_albedo.png;normal=scenes/statue/materials/marble/marble_normal.png;rough=scenes/statue/materials/marble/marble_rough.png;metal=scenes/statue/materials/marble/marble_metal.png;ao=scenes/statue/materials/marble/marble_ao.png;y=0;scale=1
+mesh=scenes/diablo3_pose/meshes/diablo3_pose.obj;albedo=scenes/diablo3_pose/materials/diablo3_pose_diffuse.png;normal=scenes/diablo3_pose/materials/test_normal.png;rough=scenes/diablo3_pose/materials/test_rough_high.png;metal=scenes/diablo3_pose/materials/test_metal_white.png;ao=scenes/diablo3_pose/materials/test_ao_white.png;y=1;scale=0.9;speed=0
+
+camera target=0,0.35,0;dist=5.5;yaw=0;pitch=-6;fov=55
+light type=f;pos=0.55,1.0,-0.45;color=1,1,1

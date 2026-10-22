@@ -1,10 +1,26 @@
-# Visual Studio
+# ---- 构建目录与 CMake 产物 ----
+build/
+build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+CMakeUserPresets.json
+compile_commands.json
+
+# 资源包（构建期由 asset_packer 生成）
+*.pak
+*.pak.hash
+
+# ---- Visual Studio ----
 .vs/
+Debug/
+Release/
+x64/
+x86/
 *.pdb
 *.ilk
 *.exp
-*.obj
-*.exe
 *.lib
 *.idb
 *.ipdb
@@ -14,29 +30,29 @@
 *.suo
 *.sdf
 
-# CMake
-build/
-CMakeCache.txt
-CMakeFiles/
-cmake_install.cmake
-Makefile
-CMakeUserPresets.json
+# ---- 可执行文件与运行产物 ----
+*.exe
+settings.ini
+EasyRenderer.log
+*.ppm
 
-# 编译产物
-Debug/
-Release/
-x64/
-x86/
+# ---- Python 缓存（论文出图脚本会生成）----
+__pycache__/
+*.py[cod]
 
-# 文档
-DESIGN.md
-ARCHITECTURE.md
-AGENTS.md
-
-# 工具
+# ---- 本地工具 ----
 .reasonix/
+reasonix.toml
 
-# 论文基准测试的构建产物（由 thesis/benchmark/build.bat 生成）
+# ---- 论文写作的一次性脚本与基准构建产物 ----
+thesis/_scratch/
 thesis/benchmark/.nosimd/
 thesis/benchmark/obj_simd/
 thesis/benchmark/obj_nosimd/
+
+# ---- 未使用的下载素材（没有场景引用，也不打进 exe）----
+scenes/shoes/
+scenes/teapotMultiMaterial/meshes/gun_mesh.obj
+
+# ---- 本机代理说明，不随仓库分发 ----
+AGENTS.md

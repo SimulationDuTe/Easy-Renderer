@@ -1,0 +1,21 @@
+# 仓库里所有文本统一按 LF 存储。
+# 之前的提交本来就已经是 LF，加这条是为了压掉 Windows 上 core.autocrlf
+# 反复转换导致的“整文件都改了”的假 diff，也让 clone 下来就是同一份换行。
+* text=auto eol=lf
+
+# 二进制资源：不做换行转换、不做文本 diff
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.bmp  binary
+*.tga  binary
+*.ico  binary
+*.exe  binary
+*.dll  binary
+*.lib  binary
+*.pak  binary
+*.bin  binary
+*.ttf  binary
+*.woff binary
+*.zip  binary
+*.docx binary

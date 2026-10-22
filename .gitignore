@@ -52,7 +52,7 @@ thesis/benchmark/obj_nosimd/
 
 # ---- 未使用的下载素材（没有场景引用，也不打进 exe）----
 scenes/shoes/
-scenes/teapotMultiMaterial/meshes/gun_mesh.obj
+scenes/teapotMultiMaterial/meshes/gun_mesh.*
 
 # ---- 本机代理说明，不随仓库分发 ----
 AGENTS.md

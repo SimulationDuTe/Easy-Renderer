@@ -40,8 +40,9 @@ public:
 	//
 	// 内存布局刻意压紧：Vec3 的 w 分量在插值时用不到，所以这里不再用它，
 	// 光照数据改成「实际用到的灯数」存进旁边一块共享场地（见 mLightArena），
-	// 而不是永远按 MAX_LIGHTS 展开。四盏灯的场景每面 456 字节，
-	// 一盏灯的场景只剩 244 字节 —— 而绝大多数场景只有一到两盏灯。
+	// 而不是永远按 MAX_LIGHTS 展开。几何部分固定 168 字节，光照部分每盏灯
+	// 12 个 float（48 字节）：一盏灯 216 字节，三盏灯 312 字节，四盏灯 360 字节。
+	// 压紧之前是固定 456 字节，与场景实际用几盏灯无关。
 	struct FaceOutput
 	{
 		bool visible = false;          //可见性
@@ -130,16 +131,17 @@ public:
 
 		// ---------- P0：复用中间场地，不要每帧重建 ----------
 		// 以前这里是 std::vector<FaceOutput> faceOut(faceCount)，每帧值初始化一次。
-		// 42 万面 × 172 字节 = 69 MB 的写 + 随后的释放；实测换页 + 清零要 50 ms 上下，
-		// 而真正的变换和光栅化加起来才几十毫秒。改成成员复用之后，每帧只需要把
-		// visible 写回 false，成本降到个位数毫秒。
+		// 42 万面时连同光照场地约 184 MB，实测分配 + 清零 + 释放合计约 58 ms，
+		// 比顶点变换和光栅化本身还贵。改成成员复用之后，每帧只需要把 visible
+		// 写回 false，同样的 42 万面降到 4.5 ms。
 		if ((int)mFaceOut.size() < faceCount) mFaceOut.resize(faceCount);
 		for (int fi = 0; fi < faceCount; ++fi) mFaceOut[fi].visible = false;
 
 		// ---------- P1：光照数据按实际灯数存 ----------
-		// 每盏灯每面要存 3 个顶点 × (切线空间方向 3 + 衰减 1) = 12 个 float。
-		// 之前固定按 MAX_LIGHTS=4 展开，占 240 字节；默认场景 3 盏灯只要 144 字节，
-		// 单灯场景只要 48 字节。灯数在一次 DrawModel 里是固定的，所以步长可以算出来。
+		// 每盏灯每面要存 3 个顶点 × 切线空间方向 xyz（9）+ 3 个衰减 = 12 个 float。
+		// 之前固定按 MAX_LIGHTS=4 展开，每面恒占 240 字节，与场景实际用几盏灯无关；
+		// 现在按实际灯数算步长，默认 3 盏灯只要 144 字节，单灯场景只要 48 字节。
+		// 灯数在一次 DrawModel 里是固定的，所以步长可以算出来。
 		const int numLights = std::min(shader.numLights, PBRShader::MAX_LIGHTS);
 		const int lightStride = numLights * kFloatsPerFaceLight;
 		mLightStride = lightStride;

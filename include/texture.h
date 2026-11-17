@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <algorithm>
 #include <cmath>
@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Vec3.h"
+#include "PathUtil.h"
 #include "../vendored/stb_image/stb_image.h"
 
 // 纹理类：负责加载、tiled 布局、mipmap 链和三线性采样。
@@ -29,8 +30,18 @@ public:
 	bool Load(const std::string& path)
 	{
 		stbi_set_flip_vertically_on_load(true);   // v=0 在底部（OpenGL 约定）
-		int w, h, ch;
+		int w = 0, h = 0, ch = 0;
 		unsigned char* data = stbi_load(path.c_str(), &w, &h, &ch, 4);
+
+		// stbi_load 内部是窄字符 fopen，路径里带中文（用户在对话框选的模型常常是
+		// F:\作业\xxx.png）就会失败。这里自己按宽字符把文件读进内存，再让 stb 解码。
+		if (!data)
+		{
+			std::vector<unsigned char> bytes;
+			if (PathUtil::ReadFile(path, bytes) && !bytes.empty())
+				data = stbi_load_from_memory(bytes.data(), (int)bytes.size(), &w, &h, &ch, 4);
+		}
+
 		if (!data)
 		{
 			printf("Failed to load texture: %s\n", path.c_str());
@@ -43,6 +54,24 @@ public:
 		height = h;
 		BuildMipChain(data);   // 从原始 RGBA 出发，逐级降采样 + tiled
 		stbi_image_free(data);
+		return true;
+	}
+
+	// 直接从解码好的 RGBA 像素建纹理。
+	// glTF 需要它：ORM 那种「一张图三个通道分别是 AO / 粗糙度 / 金属度」的打包，
+	// 得先把某个通道抽出来重排成一张灰度图，再走 mip 链。像素数据本身是
+	// 行优先、v=0 在底部的（和 Load 里 stbi_set_flip_vertically_on_load 的结果一致）。
+	bool LoadFromRgba(const unsigned char* rgba, int w, int h)
+	{
+		if (!rgba || w <= 0 || h <= 0)
+		{
+			width = height = 0;
+			mips.clear();
+			return false;
+		}
+		width = w;
+		height = h;
+		BuildMipChain(rgba);
 		return true;
 	}
 
@@ -183,7 +212,17 @@ private:
 	// 某一级内的双线性采样：wrap 环绕 + tiled 寻址。
 	Vec3 SampleLevel(float u, float v, int level) const
 	{
+		if (level < 0) level = 0;
+		if (level >= (int)mips.size()) level = (int)mips.size() - 1;
+
 		const MipLevel& m = mips[level];
+		if (m.width <= 0 || m.height <= 0) return Vec3(255, 0, 255);
+
+		// u/v 可能是 NaN / inf：来自用户模型的异常 UV，或者退化三角形外推出来的
+		// 重心坐标。它们会一路渗到 (int) 转换里——那一步是未定义行为，实测在 MSVC
+		// 和 MinGW 上都得到 INT_MIN，再取模就成了负索引，直接越界读崩。
+		// 这里兜底成 0，代价是这种像素取到贴图左上角的颜色。
+		if (!std::isfinite(u) || !std::isfinite(v)) return Vec3(0, 0, 0);
 
 		// wrap：把 u/v 映射到 [0,1)
 		u = u - floorf(u);
@@ -192,10 +231,19 @@ private:
 		// 连续浮点坐标 → 整数纹素 + 小数偏移
 		float fx = u * m.width;
 		float fy = v * m.height;
+
+		// 极小的负数（-1e-7 之类）经 floorf 之后仍可能落到 -0.0 或略小于 0，
+		// 钳一下保证 x0/y0 落在 [0, size) 内
+		if (!(fx >= 0.0f)) fx = 0.0f;
+		if (!(fy >= 0.0f)) fy = 0.0f;
+
 		int x0 = (int)fx;
 		int y0 = (int)fy;
-		float tx = fx - x0;   // [0,1)
-		float ty = fy - y0;
+		if (x0 >= m.width) x0 = m.width - 1;
+		if (y0 >= m.height) y0 = m.height - 1;
+
+		float tx = fx - (float)x0;   // [0,1)
+		float ty = fy - (float)y0;
 
 		// 右下角纹素：+1 后取模实现无缝环绕
 		int x1 = (x0 + 1) % m.width;

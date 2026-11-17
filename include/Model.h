@@ -10,6 +10,7 @@
 #include "Matrix4.h"
 #include "texture.h"
 #include "OBJLoader.h"
+#include "GltfLoader.h"
 #include "BVH.h"
 #include "LoadProgress.h"
 
@@ -104,6 +105,90 @@ struct Model
 		LoadProgress::EndItem();
 
 		return true;
+	}
+
+	// 由 GLB / glTF 加载。和 Load 的区别：
+	//   - 网格、贴图都来自同一个文件，没有"外挂五张 png"的路子
+	//   - glTF 的 metallicRoughness 是打包图，加载器已经拆成独立的粗糙度/金属度图
+	//   - 节点树已经在加载器里烘焙进顶点，transform 保持单位变换即可
+	//   - 多材质的 glTF 会产出多个 Model（一个材质一份），由调用方放进同一个场景
+	//
+	// progressWeight 是一次 LoadGltf 在进度条上占的权重（4 份：解析/贴图/切线/BVH）。
+	static bool LoadGltfScene(const std::string& path, std::vector<Model>& out,
+		std::string& error, float& bboxScaleHint)
+	{
+		out.clear();
+		bboxScaleHint = 1.0f;
+
+		const uint64_t fileBytes = LoadProgress::FileSize(path);
+		const std::string leaf = LeafName(path);
+
+		// ---- 解析容器、几何、贴图：占 1 份 ----
+		LoadProgress::BeginItem("gltf  " + leaf, fileBytes);
+
+		Gltf::Result gltf;
+		Gltf::Loader loader;
+		const bool ok = loader.Load(path, gltf, error);
+		LoadProgress::EndItem();
+
+		if (!ok)
+		{
+			printf("Failed to load glTF: %s (%s)\n", path.c_str(), error.c_str());
+			return false;
+		}
+
+		if (gltf.parts.empty())
+		{
+			error = "glTF 里没有可用的几何";
+			return false;
+		}
+
+		out.reserve(gltf.parts.size());
+
+		for (Gltf::Result::Part& part : gltf.parts)
+		{
+			if (part.mesh.vertices.empty() || part.mesh.Faces.empty()) continue;
+
+			Model model;
+			model.mesh = std::move(part.mesh);
+			model.box = BuildAABB(model.mesh);
+
+			// 贴图直接从内存像素建，不再读文件
+			model.LoadOneImage(model.tex, part.albedo);
+			model.LoadOneImage(model.normalTex, part.normal);
+			model.LoadOneImage(model.roughTex, part.rough);
+			model.LoadOneImage(model.metalTex, part.metal);
+			model.LoadOneImage(model.aoTex, part.ao);
+
+			// 切线 + BVH 各占 1 份
+			LoadProgress::BeginItem("tangents  " + leaf, fileBytes);
+			model.mesh.BuildTangentSpace();
+			LoadProgress::EndItem();
+
+			LoadProgress::BeginItem("BVH  " + leaf, fileBytes);
+			model.BuildShadowBVH();
+			LoadProgress::EndItem();
+
+			model.UpdateModelMatrix();
+			out.push_back(std::move(model));
+		}
+
+		if (out.empty())
+		{
+			error = "glTF 里的几何为空";
+			return false;
+		}
+
+		return true;
+	}
+
+	// glTF 的贴图已经从内存解出来了，直接走 texture::LoadFromRgba
+	void LoadOneImage(std::unique_ptr<texture>& target, const Gltf::Image& image)
+	{
+		if (!image.Valid()) return;   // 这个槽位没有图，让 sample 走默认值
+
+		target = std::make_unique<texture>();
+		target->LoadFromRgba(image.rgba.data(), image.width, image.height);
 	}
 
 	// 由网格建 BVH。索引非法的三角形（OBJ 里可能出现）直接跳过，交给 BVH 内部处理。

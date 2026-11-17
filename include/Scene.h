@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -73,27 +75,78 @@ public:
 
 		if (lights.empty())
 		{
-			// 默认两盏方向光都从相机一侧（-z）照向场景，保证正面可见
-			BaseLight keyLight;
-			keyLight.position = Vec3(0.6f, 0.4f, -1.0f);
-			keyLight.color = Vec3(1, 1, 1);
-			keyLight.type = 'o';
-			lights.push_back(keyLight);
-
-			BaseLight fillLight;
-			fillLight.position = Vec3(-0.6f, -0.3f, -1.0f);
-			fillLight.color = Vec3(0.8f, 0.3f, 0.3f);
-			fillLight.type = 'c';
-			lights.push_back(fillLight);
-
-			// 点光源：有明确位置，距离越远越暗
-			BaseLight pointLight;
-			pointLight.position = Vec3(0.0f, 1.5f, -2.0f);
-			pointLight.color = Vec3(1.0f, 0.9f, 0.7f);
-			pointLight.type = 'p';
-			lights.push_back(pointLight);
+			// 没配置光源就走一组默认光。运行时动态加载的模型没有场景文件，
+			// 也调用这个方法拿到同样的三盏灯。
+			UseDefaultLights();
 		}
 		return true;
+	}
+
+	// 默认三点光：两盏方向光从相机一侧（-z）照过来保证正面可见，外加一盏点光。
+	void UseDefaultLights()
+	{
+		lights.clear();
+
+		BaseLight keyLight;
+		keyLight.position = Vec3(0.6f, 0.4f, -1.0f);
+		keyLight.color = Vec3(1, 1, 1);
+		keyLight.type = 'o';
+		lights.push_back(keyLight);
+
+		BaseLight fillLight;
+		fillLight.position = Vec3(-0.6f, -0.3f, -1.0f);
+		fillLight.color = Vec3(0.8f, 0.3f, 0.3f);
+		fillLight.type = 'c';
+		lights.push_back(fillLight);
+
+		// 点光源：有明确位置，距离越远越暗
+		BaseLight pointLight;
+		pointLight.position = Vec3(0.0f, 1.5f, -2.0f);
+		pointLight.color = Vec3(1.0f, 0.9f, 0.7f);
+		pointLight.type = 'p';
+		lights.push_back(pointLight);
+	}
+
+	// 把环绕相机摆到刚好框住整个场景的位置。
+	// 运行时动态加载的模型尺寸完全未知（可能是 0.1 单位的茶壶，也可能是上百单位的
+	// 雕像），不能沿用场景文件里的相机参数，所以按世界空间包围盒反推距离。
+	void FrameCamera(float fovDeg = 60.0f)
+	{
+		if (models.empty()) return;
+
+		Vec3 mn(1e30f, 1e30f, 1e30f);
+		Vec3 mx(-1e30f, -1e30f, -1e30f);
+
+		for (const Model& model : models)
+		{
+			// AABB 的八个角变换到世界空间，再取整体的最小/最大
+			for (int c = 0; c < 8; ++c)
+			{
+				const Vec3 corner(
+					(c & 1) ? model.box.Max.x : model.box.Min.x,
+					(c & 2) ? model.box.Max.y : model.box.Min.y,
+					(c & 4) ? model.box.Max.z : model.box.Min.z);
+
+				const Vec3 world = model.modelMatrix * corner;
+				mn.x = std::min(mn.x, world.x);
+				mn.y = std::min(mn.y, world.y);
+				mn.z = std::min(mn.z, world.z);
+				mx.x = std::max(mx.x, world.x);
+				mx.y = std::max(mx.y, world.y);
+				mx.z = std::max(mx.z, world.z);
+			}
+		}
+
+		const Vec3 center = (mn + mx) * 0.5f;
+		const Vec3 extent = mx - mn;
+		const float halfSpan = 0.5f * std::max(extent.x, std::max(extent.y, extent.z));
+		const float halfFov = fovDeg * 0.5f * 3.14159265358979f / 180.0f;
+
+		// 1.35 是留白系数：包围盒正好贴边会显得很挤
+		const float perspective = 1.0f / std::max(0.05f, std::sin(halfFov));
+		const float distance = std::max(0.001f, halfSpan) * perspective * 1.35f;
+
+		camera.SetOrbit(center, distance, 0.0f, 0.0f, fovDeg);
 	}
 
 private:

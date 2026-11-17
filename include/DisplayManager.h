@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
@@ -65,8 +66,8 @@ public:
 		style.FrameRounding = 4.0f;     // 控件圆角
 		style.ChildRounding = 4.0f;
 		style.WindowBorderSize = 0.0f;
-		style.WindowPadding = ImVec2(10, 8);
-		style.ItemSpacing = ImVec2(8, 6);
+		style.WindowPadding = ImVec2(10, 6);
+		style.ItemSpacing = ImVec2(8, 5);
 
 		style.Colors[ImGuiCol_WindowBg]       = ImVec4(0.06f, 0.06f, 0.08f, 0.85f);   // 半透明深色底
 		style.Colors[ImGuiCol_TitleBg]        = ImVec4(0.10f, 0.10f, 0.14f, 0.90f);
@@ -89,7 +90,8 @@ public:
 		ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
 		ImGui_ImplSDLRenderer3_Init(renderer);
 
-		LoadLogo();   // 加载开屏 logo
+		LoadUiFont();  // 内置字体只有 ASCII，模型库里的中文目录名需要中文字体
+		LoadLogo();    // 加载开屏 logo
 
 		return true;
 	}
@@ -127,6 +129,7 @@ public:
 	int Width() const { return width; }
 	int Height() const { return height; }
 	const SDL_PixelFormatDetails* PixelFormat() const { return pixelFormat; }
+	SDL_Window* Window() const { return window; }   // 文件对话框需要父窗口
 
 	// 实际窗口尺寸（全屏后 SDL 会拉伸内部缓冲，UI 位置要用这个）
 	int GetWindowWidth() const { int w = 0, h = 0; SDL_GetWindowSize(window, &w, &h); return w; }
@@ -285,6 +288,40 @@ public:
 
 
 private:
+	// 换掉 ImGui 的内置字体。
+	// 内置的 ProggyClean 只有 ASCII，模型库里一旦出现中文目录名就会显示成方块。
+	// 从系统字体目录里捡一个能显示中文的，捡不到就保持原样（ASCII 仍然正常）。
+	static void LoadUiFont()
+	{
+		static const char* const kCandidates[] =
+		{
+			"C:/Windows/Fonts/msyh.ttc",     // 微软雅黑（Win7 起都有）
+			"C:/Windows/Fonts/msyhl.ttc",
+			"C:/Windows/Fonts/simhei.ttf",   // 黑体
+			"C:/Windows/Fonts/simsun.ttc",   // 宋体
+			"C:/Windows/Fonts/Deng.ttf",     // 等线
+		};
+
+		ImGuiIO& io = ImGui::GetIO();
+		for (const char* path : kCandidates)
+		{
+			std::error_code ec;
+			if (!std::filesystem::is_regular_file(path, ec) || ec) continue;
+
+			ImFontConfig cfg;
+			cfg.OversampleH = 2;
+			cfg.OversampleV = 1;
+
+			ImFont* font = io.Fonts->AddFontFromFileTTF(path, 15.0f, &cfg,
+				io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
+			if (font)
+			{
+				io.FontDefault = font;
+				return;
+			}
+		}
+	}
+
 	// 加载开屏 logo（PNG → SDL 纹理，给 ImGui::Image 用）
 	void LoadLogo()
 	{

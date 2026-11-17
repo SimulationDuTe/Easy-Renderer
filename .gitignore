@@ -33,6 +33,7 @@ x86/
 # ---- 可执行文件与运行产物 ----
 *.exe
 settings.ini
+imgui.ini
 EasyRenderer.log
 *.ppm
 
@@ -54,5 +55,6 @@ thesis/benchmark/obj_nosimd/
 scenes/shoes/
 scenes/teapotMultiMaterial/meshes/gun_mesh.*
 
-# ---- 本机代理说明，不随仓库分发 ----
+# ---- 本机代理说明与本地工具数据，不随仓库分发 ----
 AGENTS.md
+.codeartsdoer/

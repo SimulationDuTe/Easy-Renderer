@@ -1,8 +1,13 @@
 #pragma once
 
 #include <atomic>
+#include <cctype>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
+
+#include <SDL3/SDL_dialog.h>
 
 #include "DisplayManager.h"
 #include "InputManager.h"
@@ -10,6 +15,8 @@
 #include "RenderManager.h"
 #include "Settings.h"
 #include "LoadProgress.h"
+#include "ModelLibrary.h"
+#include "AsyncModelLoader.h"
 
 #include "imgui.h"
 
@@ -19,7 +26,8 @@ class Engine
 public:
 
     //初始化子系统
-    bool StartUp(int W = 1200, int H = 720)
+    //startupModel 非空时，加载完成后立刻把这个模型加载成一个场景（命令行参数用）
+    bool StartUp(int W = 1200, int H = 720, const std::string& startupModel = std::string())
     {
         // 初始化顺序很重要，有依赖关系：
         // 先有窗口，渲染器才能按窗口尺寸创建缓冲
@@ -108,6 +116,19 @@ public:
         // 不收这一帧的话进度条会停在 95% 左右直接消失。
         display.ShowSplash(1.0f, "ready");
 
+        // 模型库只在启动时扫一次目录（只读元数据，几十毫秒）。
+        // 之后面板上有 Refresh，往 scenes/ 里加了新文件夹不用重启程序。
+        RescanLibrary();
+
+        // 命令行直接指定模型：跳过 UI，启动后马上开始后台加载
+        if (!startupModel.empty())
+        {
+            const ModelLibrary::MaterialSet materials = ModelLibrary::FindMaterials(startupModel);
+            modelLoader.Start(ModelLibrary::DisplayName(startupModel), startupModel, materials);
+            loadMessage = "正在加载 " + ModelLibrary::DisplayName(startupModel) + " ...";
+            loadMessageIsError = false;
+        }
+
         return true;
     }
 
@@ -142,6 +163,35 @@ public:
             //取出当前场景，没有场景就没法继续，直接退出
             Scene* scene = sceneManager.GetCurrent();
             if (!scene) break;
+
+            // ===== 运行时动态加载 =====
+            // 先收文件对话框的选择，再看后台线程有没有把模型建好。
+            // 两件事都只碰主线程的数据（SceneManager / ImGui），加载本身在工作线程。
+            PollModelDialog();
+            {
+                Scene loadedScene;
+                std::string loadedName, loadError;
+                const AsyncModelLoader::Event ev = modelLoader.Update(loadedScene, loadedName, loadError);
+
+                if (ev == AsyncModelLoader::Event::Loaded)
+                {
+                    // 每个动态加载的模型单独成一个场景，不破坏原来的 scene1~5，
+                    // 也不会把已加载场景的渲染色/相机搞乱。
+                    const size_t index = sceneManager.AddScene(std::move(loadedScene), loadedName);
+                    sceneManager.SwitchToIndex(index);
+                    scene = sceneManager.GetCurrent();
+
+                    size_t triangles = 0;
+                    if (!scene->models.empty()) triangles = scene->models[0].mesh.Faces.size();
+                    loadMessage = "已加载 " + loadedName + "（" + std::to_string(triangles) + " 面）";
+                    loadMessageIsError = false;
+                }
+                else if (ev == AsyncModelLoader::Event::Failed)
+                {
+                    loadMessage = "加载失败：" + loadError;
+                    loadMessageIsError = true;
+                }
+            }
 
             // 4. 把输入意图应用到当前场景的相机上
             // ESC：开关设置浮层（不再直接退出程序）
@@ -190,19 +240,20 @@ public:
 
             // ================= 1. 统计窗口 =================
             ImGui::SetNextWindowPos(ImVec2(panelX, 8), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(300, 60), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(300, 108), ImGuiCond_Always);
             if (ImGui::Begin("Stats", nullptr, ImGuiWindowFlags_NoCollapse))
             {
                 ImGui::Text("FPS: %.1f", fps);
                 ImGui::Text("Frame: %.1f ms", (float)deltaMs);
-                if (ImGui::Button("Settings (ESC)")) showSettings = true;
-                if (ImGui::Button("Exit")) quitRequested = true;
+                if (ImGui::Button("Settings (ESC)", ImVec2(150, 0))) showSettings = true;
+                ImGui::SameLine();
+                if (ImGui::Button("Exit", ImVec2(100, 0))) quitRequested = true;
             }
             ImGui::End();
 
             // ================= 2. 场景窗口 =================
-            ImGui::SetNextWindowPos(ImVec2(panelX, 76), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(300, 140), ImGuiCond_Always);
+            ImGui::SetNextWindowPos(ImVec2(panelX, 124), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(300, 130), ImGuiCond_Always);
             if (ImGui::Begin("Scene", nullptr, ImGuiWindowFlags_NoCollapse))
             {
                 std::vector<std::string> sceneNames = sceneManager.GetSceneNames();
@@ -233,33 +284,43 @@ public:
                     "scenes/teapotMultiMaterial/materials/lapis/lapis",
                 };
                 static int materialIndex = 0;
-                if (ImGui::Combo("Teapot Material", &materialIndex, materialNames, 6))
+                ImGui::SetNextItemWidth(150.0f);
+                if (ImGui::Combo("Material", &materialIndex, materialNames, 6))
                 {
                     if (scene)
                         for (auto& m : scene->models)
                             m.LoadMaterial(materialFolders[materialIndex]);
                 }
+
+                // 运行时动态加载的入口：扫描 scenes/ 选模型，或者直接挑一个 .obj
+                ImGui::Separator();
+                if (ImGui::Button("Model Library...", ImVec2(-1.0f, 0))) showLibrary = true;
             }
             ImGui::End();
 
             // ================= 3. 相机窗口 =================
-            ImGui::SetNextWindowPos(ImVec2(panelX, 174), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(300, 110), ImGuiCond_Always);
+            ImGui::SetNextWindowPos(ImVec2(panelX, 262), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(300, 90), ImGuiCond_Always);
             if (ImGui::Begin("Camera", nullptr, ImGuiWindowFlags_NoCollapse))
             {
                 if (scene)
                 {
+                    // 用「滑条 + 数值」而不是 SliderFloat 自带的值：后者在数值正好落在
+                    // 滑块位置时会被抓手盖住半截，看着像坏掉了
                     float fov = scene->camera.GetFov();
-                    if (ImGui::SliderFloat("FOV", &fov, 10.0f, 120.0f))
+                    ImGui::SetNextItemWidth(160.0f);
+                    if (ImGui::SliderFloat("##fov", &fov, 10.0f, 120.0f, ""))
                         scene->camera.SetFov(fov);
+                    ImGui::SameLine();
+                    ImGui::Text("FOV %.0f", fov);
                     ImGui::Text("Mode: %s", scene->camera.IsFreeMode() ? "Free (WASD)" : "Orbit");
                 }
             }
             ImGui::End();
 
             // ================= 4. 光照窗口（全部直接显示，不用展开） =================
-            ImGui::SetNextWindowPos(ImVec2(panelX, 292), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(300, 260), ImGuiCond_Always);
+            ImGui::SetNextWindowPos(ImVec2(panelX, 360), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(300, 300), ImGuiCond_Always);
             if (ImGui::Begin("Lights", nullptr, ImGuiWindowFlags_NoCollapse))
             {
                 if (scene)
@@ -269,7 +330,9 @@ public:
                         BaseLight& L = scene->lights[i];
                         ImGui::PushID((int)i);   // 让每个光源的控件 ID 互不相同
                         ImGui::Text("Light %d (type %c)", (int)i, L.type);
-                        ImGui::SliderFloat3("Direction", &L.position.x, -1.0f, 1.0f);
+                        ImGui::SetNextItemWidth(205.0f);
+                        ImGui::DragFloat3("Direction", &L.position.x, 0.01f, -1.0f, 1.0f, "%.2f");
+                        ImGui::SetNextItemWidth(190.0f);
                         ImGui::ColorEdit3("Color", &L.color.x);
                         ImGui::Separator();
                         ImGui::PopID();
@@ -282,7 +345,7 @@ public:
             PBRShader& pbr = renderManager.GetShader();
             const float rightX = ImGui::GetIO().DisplaySize.x - 308.0f;
             ImGui::SetNextWindowPos(ImVec2(rightX, 8), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(300, 300), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(300, 344), ImGuiCond_Always);
             if (ImGui::Begin("Render Options", nullptr, ImGuiWindowFlags_NoCollapse))
             {
                 ImGui::Checkbox("Normal Map", &pbr.enableNormalMap);
@@ -309,7 +372,11 @@ public:
             }
             ImGui::End();
 
-            // ================= 6. 设置浮层（ESC 开关） =================
+            // ================= 6. 模型库（运行时动态加载） =================
+            // 做成独立浮层而不是常驻面板：只有真的要加载时才需要它，平时不挡模型
+            if (showLibrary) DrawModelLibrary();
+
+            // ================= 7. 设置浮层（ESC 开关） =================
             // 左侧栏已被 5 个面板占满，所以做成居中的浮层
             if (showSettings)
             {
@@ -425,6 +492,234 @@ private:
         pbr.shadowMaxLights = settings.shadowMaxLights;
     }
 
+    //==================================================================
+    // 模型库：扫描 scenes/ 列表 + 动态加载
+    //==================================================================
+
+    void RescanLibrary()
+    {
+        ModelLibrary::Scan(libraryRoot, libraryEntries, libraryError);
+        librarySelected = libraryEntries.empty() ? -1 : 0;
+    }
+
+    static bool ContainsNoCase(const std::string& haystack, const std::string& needle)
+    {
+        if (needle.empty()) return true;
+        if (haystack.size() < needle.size()) return false;
+
+        const auto same = [](char a, char b)
+        {
+            return std::tolower((unsigned char)a) == std::tolower((unsigned char)b);
+        };
+
+        for (size_t i = 0; i + needle.size() <= haystack.size(); ++i)
+        {
+            size_t j = 0;
+            while (j < needle.size() && same(haystack[i + j], needle[j])) ++j;
+            if (j == needle.size()) return true;
+        }
+        return false;
+    }
+
+    bool MatchesFilter(const ModelLibrary::Entry& entry, const char* filter) const
+    {
+        if (!filter || !*filter) return true;
+        const std::string needle(filter);
+        return ContainsNoCase(entry.name, needle) ||
+            ContainsNoCase(entry.fileName, needle) ||
+            ContainsNoCase(entry.group, needle) ||
+            ContainsNoCase(entry.objPath, needle);
+    }
+
+    // 列表里点“加载”：把路径和材质交给后台线程
+    void RequestLoad(int index)
+    {
+        if (index < 0 || index >= (int)libraryEntries.size()) return;
+
+        if (modelLoader.Busy())
+        {
+            loadMessage = "上一个模型还在加载，等它完成";
+            loadMessageIsError = true;
+            return;
+        }
+
+        const ModelLibrary::Entry& entry = libraryEntries[index];
+        modelLoader.Start(entry.name, entry.objPath, entry.materials);
+        loadMessage = "正在加载 " + entry.name + " ...";
+        loadMessageIsError = false;
+    }
+
+    // 任意位置的模型文件：用系统文件对话框挑，挑完同样走后台线程
+    void OpenModelDialog()
+    {
+        static const SDL_DialogFileFilter filters[] =
+        {
+            { "3D model (*.obj, *.glb, *.gltf)", "obj;glb;gltf" },
+            { "glTF 2.0 (*.glb, *.gltf)", "glb;gltf" },
+            { "Wavefront OBJ (*.obj)", "obj" },
+        };
+        SDL_ShowOpenFileDialog(&Engine::ModelDialogCallback, this, display.Window(), filters, 3, nullptr, false);
+    }
+
+    // 注意：这个回调可能在工作线程上被调用，所以只把结果塞进受互斥量保护的两个字段
+    static void SDLCALL ModelDialogCallback(void* userdata, const char* const* filelist, int filter)
+    {
+        Engine* self = static_cast<Engine*>(userdata);
+        std::lock_guard<std::mutex> lock(self->dialogMutex);
+
+        if (filelist && filelist[0] && filelist[0][0]) self->dialogPath = filelist[0];
+        else self->dialogPath.clear();   // 用户点了取消
+        self->dialogReady = true;
+    }
+
+    void PollModelDialog()
+    {
+        std::string picked;
+        {
+            std::lock_guard<std::mutex> lock(dialogMutex);
+            if (!dialogReady) return;
+            picked.swap(dialogPath);
+            dialogReady = false;
+        }
+
+        if (picked.empty()) return;
+
+        if (modelLoader.Busy())
+        {
+            loadMessage = "上一个模型还在加载，等它完成";
+            loadMessageIsError = true;
+            return;
+        }
+
+        const ModelLibrary::MaterialSet materials = ModelLibrary::FindMaterials(picked);
+        modelLoader.Start(ModelLibrary::DisplayName(picked), picked, materials);
+        loadMessage = "正在加载 " + ModelLibrary::DisplayName(picked) + " ...";
+        loadMessageIsError = false;
+    }
+
+    // 模型库浮层
+    void DrawModelLibrary()
+    {
+        const ImVec2 screen = ImGui::GetIO().DisplaySize;
+        ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(660, 470), ImGuiCond_Appearing);
+
+        if (!ImGui::Begin("Model Library", &showLibrary, ImGuiWindowFlags_NoCollapse))
+        {
+            ImGui::End();   // 被折叠 / 关掉时也要配对
+            return;
+        }
+
+        ImGui::TextDisabled("Model files are scanned under the root below; each load becomes its own scene.");
+
+        // ---- 顶栏：扫描根目录、重扫 ----
+        ImGui::SetNextItemWidth(330.0f);
+        if (ImGui::InputText("##root", libraryRootBuf, sizeof(libraryRootBuf), ImGuiInputTextFlags_EnterReturnsTrue))
+        {
+            libraryRoot = libraryRootBuf;
+            RescanLibrary();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Rescan"))
+        {
+            libraryRoot = libraryRootBuf;
+            RescanLibrary();
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%d model(s)", (int)libraryEntries.size());
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##filter", "Filter by name / folder / file", libraryFilter, sizeof(libraryFilter));
+
+        if (!libraryError.empty())
+            ImGui::TextColored(ImVec4(1.0f, 0.62f, 0.30f, 1.0f), "%s", libraryError.c_str());
+
+        // ---- 列表 ----
+        // 底部留给进度条和按钮，表格自己滚动
+        const float footerHeight = ImGui::GetFrameHeightWithSpacing() * 2.0f + 16.0f;
+        const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+            ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
+
+        if (ImGui::BeginTable("##models", 4, tableFlags, ImVec2(0.0f, -footerHeight)))
+        {
+            ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+            ImGui::TableSetupColumn("Maps", ImGuiTableColumnFlags_WidthFixed, 56.0f);
+            ImGui::TableSetupColumn("OBJ size", ImGuiTableColumnFlags_WidthFixed, 80.0f);
+            ImGui::TableSetupColumn("File", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableHeadersRow();
+
+            for (int i = 0; i < (int)libraryEntries.size(); ++i)
+            {
+                const ModelLibrary::Entry& entry = libraryEntries[i];
+                if (!MatchesFilter(entry, libraryFilter)) continue;
+
+                ImGui::TableNextRow();
+                ImGui::PushID(i);
+
+                ImGui::TableSetColumnIndex(0);
+                if (ImGui::Selectable(entry.name.c_str(), librarySelected == i,
+                    ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
+                {
+                    librarySelected = i;
+                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) RequestLoad(i);
+                }
+
+                // 悬停显示完整路径，路径太长也不挤占列宽
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s\n%d map(s) found", entry.objPath.c_str(), entry.materials.Count());
+
+                ImGui::TableSetColumnIndex(1);
+                if (entry.gltf)              ImGui::TextDisabled("built-in");
+                else if (entry.materials.Empty()) ImGui::TextDisabled("-");
+                else                         ImGui::Text("%d/5", entry.materials.Count());
+
+                ImGui::TableSetColumnIndex(2);
+                ImGui::TextDisabled("%s", ModelLibrary::SizeLabel(entry.objBytes).c_str());
+
+                ImGui::TableSetColumnIndex(3);
+                ImGui::TextDisabled("%s", entry.fileName.c_str());
+
+                ImGui::PopID();
+            }
+
+            ImGui::EndTable();
+        }
+
+        // ---- 底部：进度 / 状态 / 按钮 ----
+        ImGui::Separator();
+        if (modelLoader.Busy())
+        {
+            const std::string label = LoadProgress::GetLabel();
+            ImGui::ProgressBar(LoadProgress::Fraction(), ImVec2(-1.0f, 0.0f), label.c_str());
+        }
+        else
+        {
+            const ImVec4 color = loadMessageIsError ? ImVec4(1.0f, 0.45f, 0.40f, 1.0f)
+                                                    : ImVec4(0.55f, 0.78f, 0.62f, 1.0f);
+            ImGui::TextColored(color, "%s",
+                loadMessage.empty() ? "Pick a model and press Load Selected (double-click also works)."
+                                    : loadMessage.c_str());
+        }
+
+        const bool canLoad = !modelLoader.Busy() && librarySelected >= 0 &&
+            librarySelected < (int)libraryEntries.size();
+
+        ImGui::BeginDisabled(!canLoad);
+        if (ImGui::Button("Load Selected", ImVec2(150.0f, 0.0f))) RequestLoad(librarySelected);
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(modelLoader.Busy());
+        if (ImGui::Button("Load model file...", ImVec2(150.0f, 0.0f))) OpenModelDialog();
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("loaded models stay in memory");
+
+        ImGui::End();
+    }
+
     DisplayManager display;
     InputManager input;
     SceneManager sceneManager;
@@ -435,6 +730,23 @@ private:
 
     Uint64 lastTicks = SDL_GetTicks();   // 上一帧时间戳（FPS 用）
     bool quitEarly = false;              // 加载期间是否收到过退出请求
+
+    // ---- 运行时动态加载模型 ----
+    bool showLibrary = false;           // 模型库浮层是否打开
+    std::string libraryRoot = "scenes";  // 扫描根目录（单文件运行时就是解压出来的资源目录）
+    char libraryRootBuf[256] = "scenes"; // InputText 用的缓冲区
+    char libraryFilter[96] = "";         // 过滤框
+    std::vector<ModelLibrary::Entry> libraryEntries;
+    std::string libraryError;
+    int librarySelected = -1;
+
+    AsyncModelLoader modelLoader;        // 后台加载线程 + 建好的结果 Scene
+    std::string loadMessage;             // 面板底部的状态行
+    bool loadMessageIsError = false;
+
+    std::mutex dialogMutex;              // 文件对话框回调可能在别的线程上跑
+    std::string dialogPath;
+    bool dialogReady = false;
 };
 
 

@@ -25,6 +25,10 @@
 - 启动：加载进度条。按资源计权体积推进（`.obj` 计 3 份：解析 / 切线 / BVH），
   且 OBJ 解析与 BVH 构建**内部**也上报进度，所以 42 万面的场景不会让进度条卡住不动
 - UI：ImGui 面板，可调场景、FOV、光照方向颜色，开关法线贴图/AO/Gamma/Mipmap，显示 FPS
+- 运行时加载：`Model Library` 面板扫描 `scenes/` 下按文件夹放好的 OBJ，按命名约定自动配齐五张 PBR 贴图；
+  也能从文件对话框挑任意 `.obj`，或 `EasyRenderer.exe model.obj` 直接加载。加载在工作线程里做，窗口不卡
+- glTF 2.0：`.glb` / `.gltf` 直接可加载，几何、节点层级、PBR 材质贴图全从文件里读；
+  ORM 打包贴图会按规范拆成粗糙度（G 通道）和金属度（B 通道）两张；多材质模型按材质拆成多个 Model
 
 ## 构建
 
@@ -107,6 +111,7 @@ cmake --build build-tools -j
 | 环绕/自由模式 | F |
 | 自由模式移动 | W / A / S / D |
 | 场景切换 | 1 / 2 / 3 / 4 / 5 或面板下拉框 |
+| 运行时加载模型 | Scene 面板的 `Model Library...`（详见「运行时加载模型」） |
 | 全屏 / 窗口 快速切换 | F11 |
 | 退出 | 设置面板里的 Exit，或窗口模式下关窗口 / Alt+F4 |
 
@@ -236,6 +241,67 @@ light type=p;pos=0,1.5,-2;color=1,0.9,0.7
 > 省略 `light` 行时，会自动补三盏默认灯（白色环绕主光、偏红变色补光、暖色点光源），
 > 所以老的场景文件不改也能跑。
 
+## 运行时加载模型
+
+不用改代码、也不用重编译就能换模型。Scene 面板里点 **Model Library...** 打开模型库：
+
+- 列表是扫描 `scenes/` 得到的模型文件（`.obj` / `.glb` / `.gltf`），按 `scenes/<组>/` 分好组；
+  每行显示组名、找到的贴图数量、文件大小和文件名。双击某一行，或选中后点 `Load Selected` 就加载。
+- `Maps` 列是自动匹配到的贴图数量（`5/5` = albedo / normal / rough / metal / ao 全都找到了）；
+  glTF 的贴图在文件内部，这一列显示 `built-in`。
+- 解析、解码贴图、建切线、建 BVH 全在后台线程做，面板上有进度条，加载期间窗口照常响应。
+  加载完成会**新建一个场景**并自动切过去，原来的 scene1~5 不受影响。
+- 相机按模型的包围盒自动取景，导进来的是 0.1 单位的茶壶还是上百单位的雕像都能一次看全。
+- 每个动态加载的模型都常驻内存（贴图的 mip 链很占地方），连开几个高模要留意内存。
+
+### 目录约定（OBJ）
+
+```
+scenes/<组>/meshes/<名>.obj             ← 网格
+scenes/<组>/materials/<材质>/<材质>_albedo.png   ← 贴图（放 materials/ 下或再套一层子目录都行）
+```
+
+贴图按后缀自动识别，大小写不敏感：
+
+| 用途 | 认的后缀 |
+| --- | --- |
+| 基础色 | `_albedo` / `_diffuse` / `_basecolor` / `_base_color` / `_color` |
+| 法线 | `_normal` / `_nrm` |
+| 粗糙度 | `_rough` / `_roughness` |
+| 金属度 | `_metal` / `_metallic` |
+| AO | `_ao` / `_occlusion` |
+
+找不到成套贴图也能加载，只是会变成白模（粗糙度 0.5、金属度 0、无 AO）。中文目录名和中文文件名都支持。
+
+这套命名约定只对 OBJ 生效。glTF 自带材质，把文件丢进 `scenes/` 任意位置就能被扫到。
+
+### glTF 2.0
+
+`.glb`（单文件二进制）和 `.gltf`（JSON + 外部/内嵌 buffer）都能直接加载。
+
+- 几何：`POSITION` / `NORMAL` / `TEXCOORD_0`，索引或非索引，常见 `componentType` 都支持。
+- 节点层级会递归烘焙成世界矩阵再乘到顶点上，所以带嵌套节点的模型位置是对的。
+- 材质走 `pbrMetallicRoughness`：`baseColorTexture`、`metallicRoughnessTexture`、
+  `normalTexture`、`occlusionTexture`，以及 `baseColorFactor` / `roughnessFactor` /
+  `metallicFactor` 这些常数项（没贴图时用 factor 填 1×1 常数色）。
+- **ORM 打包图按规范拆通道**：glTF 一张 `metallicRoughnessTexture` 里 G 是粗糙度、B 是金属度，
+  AO 在 `occlusionTexture` 的 R。加载时会分别抽成三张灰度图，所以粗糙度和金属度不会是同一份数据。
+- **多材质模型拆成多个 Model**：一个 glTF 里不同 primitive 用不同材质时（房间、机械这类），
+  按材质拆开，各自带自己的五张贴图，放进同一个场景。
+
+### 从任意位置加载
+
+- 面板里的 `Load model file...` 调系统文件对话框，可以挑 `scenes/` 之外的 `.obj` / `.glb` / `.gltf`。
+- 命令行直接指定：`EasyRenderer.exe D:\models\chest.obj` 或 `EasyRenderer.exe D:\models\helmet.glb`，
+  启动后自动加载成一个场景。相对路径按敲命令时的目录解析，不受资源释放目录影响。
+
+### 限制
+
+- 只支持**静态模型**：没有 FBX、没有骨骼蒙皮和动画、不解析 OBJ 的 `mtllib`/`usemtl`（材质靠上面的命名约定）。
+- glTF 的动画、蒙皮、morph target、稀疏 accessor 会被跳过；KTX2 / DDS 压缩贴图不支持（只认 PNG / JPEG）。
+- 四边形和多边形面会按扇形自动三角化；索引越界或格式不对的面直接跳过，不会崩。
+- 一个 `.obj` 就是一个模型，OBJ 内部按 `usemtl` 分组的多个材质不会被拆开（glTF 会拆）。
+
 ## 截图
 
 截图放在 `docs/screenshots/`。
@@ -309,7 +375,7 @@ Gamma 对比：
 include/                 头文件，除 OBJLoader 和 stb_image 外基本是 header-only
 src/                     入口 main.cpp、OBJLoader.cpp、stb_image.cpp
 tools/                   asset_packer.cpp（构建期资源打包）、render_shot.cpp（离线截图）
-scenes/                  OBJ 模型、贴图、场景配置 txt（构建时内嵌进 exe）
+scenes/                  OBJ 模型、贴图、场景配置 txt，按 `scenes/<组>/` 分文件夹（构建时内嵌进 exe）
 resources/               应用图标、启动 logo、Windows 资源文件（构建时内嵌进 exe）
 vendored/                SDL3 子模块、stb_image、Dear ImGui
 docs/screenshots/        截图
@@ -324,6 +390,9 @@ docs/screenshots/        截图
 | DisplayManager.h | SDL 窗口、纹理呈现、全屏、splash |
 | InputManager.h | 输入事件转成高层意图 |
 | SceneManager.h / Scene.h | 场景加载与切换 |
+| ModelLibrary.h | 扫描 `scenes/` 下的 OBJ，按命名约定匹配配套贴图 |
+| AsyncModelLoader.h | 在工作线程里加载模型，主线程接管成新场景 |
+| PathUtil.h | UTF-8 路径转换与整文件读取（中文路径要用） |
 | RenderManager.h | 渲染队列 |
 | EasyRenderer.h | 顶点变换、近平面裁剪和分带光栅化 |
 | Rasterizer.h | 三角形光栅化、深度测试、透视校正 |

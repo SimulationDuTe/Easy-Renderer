@@ -37,9 +37,10 @@ EasyRenderer/
 ├── include/                   ← 头文件（除 OBJLoader/stb_image 外 header-only）
 │   ├── Vec3 / Matrix4 / Buffer / Gamma / Environment
 │   ├── Rasterizer / Shader / BVH / Frustum / texture
-│   ├── Mesh / Model / OBJLoader
+│   ├── Mesh / Model / OBJLoader / GltfLoader / Json
 │   ├── Camera / Light / Scene / SceneManager
 │   ├── EasyRenderer / RenderManager / Engine
+│   ├── ModelLibrary / AsyncModelLoader / PathUtil
 │   └── DisplayManager / InputManager / Settings / AssetArchive / LoadProgress
 ├── src/                       ← main.cpp / OBJLoader.cpp / stb_image.cpp
 ├── tools/                     ← asset_packer.cpp（构建期打包）、render_shot.cpp（离线截图）
@@ -59,7 +60,7 @@ EasyRenderer/
 
 | # | 阶段 | 对应代码 |
 | --- | --- | --- |
-| 1 | 顶点数据 / OBJ 解析 | `Mesh` / `OBJLoader` |
+| 1 | 顶点数据 / OBJ 解析 / glTF 解析 | `Mesh` / `OBJLoader` / `GltfLoader` |
 | 2 | 顶点着色器 | `PBRShader::Vertex()` |
 | 3 | 背面剔除 | `EasyRenderer::DrawModel()` |
 | 4 | 近平面裁剪 | `EasyRenderer::ClipNearPlane()` |
@@ -95,6 +96,16 @@ EasyRenderer/
 **性能**：两阶段 OpenMP 并行、多光源循环 SIMD、除法改倒数乘法、sRGB 查表。
 
 **工程**：分层架构、单 exe、资源内嵌与释放缓存、ImGui 面板、基准测试套件、离线截图工具。
+
+**运行时加载**：模型库扫描 `scenes/<组>/` 下的 OBJ 与 glTF，OBJ 按 `_albedo/_normal/_rough/_metal/_ao`
+命名约定匹配贴图，glTF 的材质从文件内读取；加载在 worker 线程完成（解析 + 贴图解码 + 切线 + BVH），
+主线程只接管建好的 `Scene` 并自动取景。支持文件对话框选任意模型、命令行直接指定模型。
+
+**glTF 2.0**：`include/Json.h` 是一个只有几百行的递归下降 JSON 解析器（畸形输入不抛异常），
+`include/GltfLoader.h` 在它之上做 GLB chunk 拆分、accessor 读取、节点 TRS 烘焙、PBR 材质解析。
+几个要点：ORM 打包图按规范拆通道（G=粗糙度、B=金属度、R=AO），否则两张图为同一份数据；
+多材质模型按材质拆成多个 `Model` 放进同一场景，避免整个房间被套上第一个材质；
+镜像变换（世界矩阵行列式为负）要交换三角形绕序，否则背面剔除会把模型剔成透明。
 
 ## 6. 关键设计决策
 

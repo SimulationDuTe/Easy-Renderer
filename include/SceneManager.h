@@ -1,8 +1,9 @@
-﻿#pragma once
+#pragma once
 
 #include <cstdio>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Scene.h"
@@ -28,8 +29,31 @@ public:
 		return index;
 	}
 
-	//获取场景数
+	// 获取场景数
 	size_t GetSceneCount() const { return scenes.size(); }
+
+	// 运行时动态加载：接管一个已经建好的场景（网格、贴图、BVH 都在加载线程里完成了）。
+	// 参数是右值引用：Model 里有 unique_ptr，只能移动，不能拷贝。
+	size_t AddScene(Scene&& scene, const std::string& name)
+	{
+		size_t index = scenes.size();
+		scenes.push_back(std::move(scene));
+		nameToIndex[MakeUniqueName(name)] = index;
+		if (currentIndex == (size_t)-1) currentIndex = index;
+		return index;
+	}
+
+	// 场景名会直接显示在 ImGui 下拉框里，重名会互相覆盖，所以加个序号
+	std::string MakeUniqueName(const std::string& base) const
+	{
+		if (nameToIndex.find(base) == nameToIndex.end()) return base;
+		for (int suffix = 2; suffix < 1000; ++suffix)
+		{
+			const std::string candidate = base + " (" + std::to_string(suffix) + ")";
+			if (nameToIndex.find(candidate) == nameToIndex.end()) return candidate;
+		}
+		return base;
+	}
 
 	//获取当前场景
 	Scene* GetCurrent()

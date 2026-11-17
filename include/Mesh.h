@@ -1,4 +1,4 @@
-﻿#pragma once 
+#pragma once 
 
 #include "Vec3.h"
 #include <vector>
@@ -186,7 +186,14 @@ struct AABox
 inline AABox BuildAABB(const Mesh& mesh)
 {
 	AABox box;
-	for (auto& v : mesh.vertices)
+
+	// 用第一个顶点初始化：Min/Max 默认是 0，如果模型完全在正半轴（不少扫描件、
+	// 导出的鞋模都是这样），从 0 开始累加会把原点也算进包围盒，视锥剔除和
+	// 自动取景都会偏。
+	if (mesh.vertices.empty()) return box;
+
+	box.Min = box.Max = mesh.vertices[0];
+	for (const auto& v : mesh.vertices)
 	{
 		box.Min.x = std::min(box.Min.x, v.x);
 		box.Min.y = std::min(box.Min.y, v.y);
